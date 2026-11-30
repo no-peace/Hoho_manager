@@ -93,6 +93,7 @@ describe("message tracker performance safeguards", () => {
     const result = await syncTrackedMessages();
 
     expect(result).toEqual({ checked: 2, updated: 0, removed: 0, errors: 0 });
+    expect(mocks.listBatch).toHaveBeenCalledWith(0, 50);
     expect(mocks.findByTitle).toHaveBeenCalledTimes(1);
     // Two tracked messages in the same channel require only one Discord channel lookup.
     expect(mocks.getChannelGuildId).toHaveBeenCalledTimes(1);

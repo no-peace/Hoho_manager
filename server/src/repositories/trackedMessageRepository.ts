@@ -22,7 +22,7 @@ const lastCheckedById = new Map<number, number>();
 
 const rememberLastChecked = (id: number, timestamp = Date.now()): void => {
   lastCheckedById.delete(id);
-  rememberLastChecked(id, timestamp);
+  lastCheckedById.set(id, timestamp);
   if (lastCheckedById.size > MAX_LAST_CHECKED_ENTRIES) {
     const oldestId = lastCheckedById.keys().next().value;
     if (oldestId !== undefined) lastCheckedById.delete(oldestId);
@@ -45,7 +45,7 @@ export interface UpsertTrackedMessageInput {
 export const trackedMessageRepository = {
   async upsert(data: UpsertTrackedMessageInput): Promise<TrackedMessageRecord> {
     const now = Date.now();
-        const existing = await db.get<TrackedMessageRecord>(
+    const existing = await db.get<TrackedMessageRecord>(
       `SELECT * FROM tracked_messages WHERE channel_id = @channel_id AND message_id = @message_id`,
       { channel_id: data.channel_id, message_id: data.message_id },
     );
@@ -180,7 +180,7 @@ export const trackedMessageRepository = {
   async updateHashAndCheck(id: number, hash: string): Promise<void> {
     const now = Date.now();
     rememberLastChecked(id, now);
-        await db.run(
+    await db.run(
       `UPDATE tracked_messages
           SET last_payload_hash = @hash,
               updated_at = @now,
@@ -196,7 +196,7 @@ export const trackedMessageRepository = {
     if (data.name !== undefined) { fields.push("name = @name"); params.name = data.name; }
     if (data.expires_at !== undefined) { fields.push("expires_at = @expires_at"); params.expires_at = data.expires_at; }
     if (fields.length === 0) return;
-        fields.push("updated_at = @now");
+    fields.push("updated_at = @now");
     await db.run(`UPDATE tracked_messages SET ${fields.join(", ")} WHERE id = @id`, params);
   },
 
@@ -207,15 +207,14 @@ export const trackedMessageRepository = {
   async delete(channelId: string, messageId: string): Promise<void> {
     const existing = await this.findByMessage(channelId, messageId);
     if (existing) lastCheckedById.delete(existing.id);
-        await db.run(
+    await db.run(
       `DELETE FROM tracked_messages WHERE channel_id = @channelId AND message_id = @messageId`,
       { channelId, messageId },
     );
   },
 
-  
   async deleteById(id: number): Promise<void> {
     lastCheckedById.delete(id);
-        await db.run(`DELETE FROM tracked_messages WHERE id = @id`, { id });
+    await db.run(`DELETE FROM tracked_messages WHERE id = @id`, { id });
   },
 };

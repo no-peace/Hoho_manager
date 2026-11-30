@@ -5,6 +5,7 @@ import { logger } from "../utils/logger.js";
 const log = logger.child("maintenance");
 
 const MAX_MAINTENANCE_BATCH_SIZE = 500;
+const MAX_BATCHES_PER_MAINTENANCE_CATEGORY = 1;
 const normalizeBatchSize = (batchSize: number): number =>
   Math.min(MAX_MAINTENANCE_BATCH_SIZE, Math.max(1, Math.floor(batchSize)));
 
@@ -31,7 +32,7 @@ export const pruneExpiredTemplates = async (batchSize = 500): Promise<number> =>
   const now = new Date().toISOString();
   batchSize = normalizeBatchSize(batchSize);
   let total = 0;
-  for (let batch = 0; batch < 1; batch += 1) {
+  for (let batch = 0; batch < MAX_BATCHES_PER_MAINTENANCE_CATEGORY; batch += 1) {
     const { changes } = await db.run(
       `DELETE FROM templates
        WHERE id IN (
@@ -55,7 +56,7 @@ export const pruneActionLogs = async (retentionDays = 30, batchSize = 500): Prom
   const cutoff = cutoffDate.toISOString().replace("T", " ").slice(0, 19);
   batchSize = normalizeBatchSize(batchSize);
   let total = 0;
-  for (let batch = 0; batch < 1; batch += 1) {
+  for (let batch = 0; batch < MAX_BATCHES_PER_MAINTENANCE_CATEGORY; batch += 1) {
     const { changes } = await db.run(
       `DELETE FROM action_logs
        WHERE id IN (
@@ -84,7 +85,7 @@ export const pruneOrphanedAdHocActions = async (
   const cutoff = cutoffDate.toISOString().replace("T", " ").slice(0, 19);
   batchSize = normalizeBatchSize(batchSize);
   let total = 0;
-  for (let batch = 0; batch < 1; batch += 1) {
+  for (let batch = 0; batch < MAX_BATCHES_PER_MAINTENANCE_CATEGORY; batch += 1) {
     const { changes } = await db.run(
       `DELETE FROM action_definitions
        WHERE id IN (
@@ -105,7 +106,7 @@ export const pruneExpiredFlowStates = async (batchSize = 500): Promise<number> =
   const now = new Date().toISOString();
   batchSize = normalizeBatchSize(batchSize);
   let total = 0;
-  for (let batch = 0; batch < 1; batch += 1) {
+  for (let batch = 0; batch < MAX_BATCHES_PER_MAINTENANCE_CATEGORY; batch += 1) {
     const { changes } = await db.run(
       `DELETE FROM flow_states
        WHERE token IN (
@@ -125,7 +126,7 @@ export const pruneExpiredSessions = async (batchSize = 500): Promise<number> => 
   const now = Date.now();
   batchSize = normalizeBatchSize(batchSize);
   let total = 0;
-  for (let batch = 0; batch < 1; batch += 1) {
+  for (let batch = 0; batch < MAX_BATCHES_PER_MAINTENANCE_CATEGORY; batch += 1) {
     const { changes } = await db.run(
       `DELETE FROM active_sessions
        WHERE id IN (
@@ -145,7 +146,7 @@ export const pruneExpiredReceipts = async (batchSize = 500): Promise<number> => 
   const now = new Date().toISOString();
   batchSize = normalizeBatchSize(batchSize);
   let total = 0;
-  for (let batch = 0; batch < 1; batch += 1) {
+  for (let batch = 0; batch < MAX_BATCHES_PER_MAINTENANCE_CATEGORY; batch += 1) {
     const { changes } = await db.run(
       `DELETE FROM interaction_receipts
        WHERE interaction_id IN (
