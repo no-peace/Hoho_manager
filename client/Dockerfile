@@ -21,12 +21,24 @@ COPY client ./client
 # @dmb/shared resolves to source via the Vite alias, so no shared build needed.
 RUN npm run build --workspace client
 
-FROM nginx:1.27-alpine
+FROM nginx:1.30.8-alpine
 COPY --from=build /app/client/dist /usr/share/nginx/html
 # SPA fallback: every unknown path serves index.html.
 RUN printf 'server {\n\
   listen 80;\n\
+  server_tokens off;\n\
   root /usr/share/nginx/html;\n\
+  add_header X-Content-Type-Options "nosniff" always;\n\
+  add_header Referrer-Policy "strict-origin-when-cross-origin" always;\n\
+  add_header X-Frame-Options "DENY" always;\n\
+  add_header Permissions-Policy "camera=(), microphone=(), geolocation=()" always;\n\
+  location /assets/ {\n\
+    try_files $uri =404;\n\
+    expires 1y;\n\
+  }\n\
+  location = /index.html {\n\
+    expires -1;\n\
+  }\n\
   location / {\n\
     try_files $uri $uri/ /index.html;\n\
   }\n\

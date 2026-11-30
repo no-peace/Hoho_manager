@@ -92,18 +92,20 @@ module.exports = {
     // this worker is the only way button clicks reach the API. With an endpoint
     // URL set it is optional, and only adds slash commands.
     //
-    // Uncomment after `npm install` has pulled in the workspace and
-    // `npm run build:bot` has produced `bot/dist`.
+    // The production PM2 profile includes the gateway worker so slash
+    // commands and gateway events are available alongside the API and web app.
+    // Build the bot workspace before starting this ecosystem file.
     // ──────────────────────────────────────────────────────────────────────────
-    // {
-    //   ...base,
-    //   name: "dmb-gateway",
-    //   script: "dist/index.js",
-    //   cwd: path.resolve(root, "bot"),
-    //   instances: 1,
-    //   exec_mode: "fork",
-    //   env: { NODE_ENV: "production" },
-    // },
+    {
+      ...base,
+      name: "dmb-gateway",
+      script: "dist/index.js",
+      cwd: path.resolve(root, "bot"),
+      instances: 1,
+      exec_mode: "fork",
+      env: { NODE_ENV: "production" },
+      max_memory_restart: "300M",
+    },
 
     // ──────────────────────────────────────────────────────────────────────────
     // Optional: Cloudflare Tunnel, so the site is reachable on a real domain
