@@ -175,6 +175,13 @@ export const SearchableDiscordSelect: React.FC<Props> = ({
   );
   const activeOption = filteredOptions[safeActiveOptionIndex];
 
+  useEffect(() => {
+    if (!open || !activeOption || typeof document === "undefined") return;
+    document
+      .getElementById(`${listboxId}-option-${activeOption.id}`)
+      ?.scrollIntoView({ block: "nearest" });
+  }, [activeOption, listboxId, open]);
+
   const toggleSelection = (id: string, opt?: SelectOption) => {
     if (multiple) {
       const valArr = Array.isArray(value) ? value : (value ? [value] : []);
@@ -320,7 +327,9 @@ export const SearchableDiscordSelect: React.FC<Props> = ({
                       );
                     } else if (e.key === "ArrowUp") {
                       e.preventDefault();
-                      setActiveOptionIndex((current) => Math.max(0, current - 1));
+                      setActiveOptionIndex((current) =>
+                        current < 0 ? filteredOptions.length - 1 : Math.max(0, current - 1),
+                      );
                     } else if (e.key === "Enter") {
                       e.preventDefault();
                       if (isSnowflake) {

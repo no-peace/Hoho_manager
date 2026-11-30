@@ -32,7 +32,7 @@ describe("SearchableDiscordSelect (OF-01 Coordinate Containment & Clamping)", ()
       />,
     );
 
-    const combobox = screen.getByRole("combobox");
+    const combobox = screen.getByRole("button", { name: "Select..." });
     fireEvent.click(combobox);
 
     const searchInput = screen.getByPlaceholderText("Search...");
@@ -55,7 +55,7 @@ describe("SearchableDiscordSelect (OF-01 Coordinate Containment & Clamping)", ()
       />,
     );
 
-    const combobox = screen.getByRole("combobox");
+    const combobox = screen.getByRole("button", { name: "Select..." });
     fireEvent.click(combobox);
 
     const searchInput = screen.getByPlaceholderText("Search...");
@@ -78,7 +78,7 @@ describe("SearchableDiscordSelect (OF-01 Coordinate Containment & Clamping)", ()
     render(
       <SearchableDiscordSelect type="channel" guildId="guild_1" value="" onChange={vi.fn()} />,
     );
-    fireEvent.click(screen.getByRole("combobox"));
+    fireEvent.click(screen.getByRole("button", { name: "Select..." }));
 
     const portal = screen.getByPlaceholderText("Search...").closest('div[style*="position: fixed"]') as HTMLDivElement;
     expect(rectSpy).toHaveBeenCalled();
@@ -98,7 +98,7 @@ describe("SearchableDiscordSelect (OF-01 Coordinate Containment & Clamping)", ()
     render(
       <SearchableDiscordSelect type="channel" guildId="guild_1" value="" onChange={vi.fn()} />,
     );
-    fireEvent.click(screen.getByRole("combobox"));
+    fireEvent.click(screen.getByRole("button", { name: "Select..." }));
 
     const portal = screen.getByPlaceholderText("Search...").closest('div[style*="position: fixed"]') as HTMLDivElement;
     expect(Number(portal.style.top.replace("px", ""))).toBe(8);
@@ -160,6 +160,26 @@ describe("SearchableDiscordSelect (OF-01 Coordinate Containment & Clamping)", ()
     expect(renderCount).toHaveBeenCalledTimes(1);
   });
 
+  it("supports Arrow navigation and Enter selection", () => {
+    const handleChange = vi.fn();
+    render(
+      <SearchableDiscordSelect
+        type="channel"
+        guildId="guild_1"
+        value=""
+        onChange={handleChange}
+      />,
+    );
+
+    fireEvent.click(screen.getByRole("button", { name: "Select..." }));
+    const searchInput = screen.getByRole("combobox");
+    fireEvent.keyDown(searchInput, { key: "ArrowDown" });
+    expect(searchInput.getAttribute("aria-activedescendant")).toContain("chan_1");
+    fireEvent.keyDown(searchInput, { key: "Enter" });
+
+    expect(handleChange).toHaveBeenCalledWith("chan_1");
+  });
+
   it("displays manual snowflake option when entering a 17-20 digit ID", () => {
     render(
       <SearchableDiscordSelect
@@ -170,7 +190,7 @@ describe("SearchableDiscordSelect (OF-01 Coordinate Containment & Clamping)", ()
       />,
     );
 
-    const combobox = screen.getByRole("combobox");
+    const combobox = screen.getByRole("button", { name: "Select..." });
     fireEvent.click(combobox);
 
     const searchInput = screen.getByPlaceholderText(/Search username or enter/i);
