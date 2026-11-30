@@ -53,13 +53,18 @@ let weaoLastFetchedAt = 0;
 const channelsFetchedAt = new Map<string, number>();
 const rolesFetchedAt = new Map<string, number>();
 const emojisFetchedAt = new Map<string, number>();
-const setFetchedAt = (cache: Map<string, number>, key: string): void => {
+const setFetchedAt = (cache: Map<string, number>, key: string): string | null => {
   cache.delete(key);
+  let evictedKey: string | null = null;
   if (cache.size >= MAX_GUILD_CACHE_ENTRIES) {
     const oldestKey = cache.keys().next().value;
-    if (oldestKey !== undefined) cache.delete(oldestKey);
+    if (oldestKey !== undefined) {
+      cache.delete(oldestKey);
+      evictedKey = oldestKey;
+    }
   }
   cache.set(key, Date.now());
+  return evictedKey;
 };
 let inFlightWeaoPromise: Promise<void> | null = null;
 let inFlightGuildsPromise: Promise<void> | null = null;
@@ -160,8 +165,12 @@ export const useDiscordCacheStore = create<DiscordCacheState>((set, get) => ({
       try {
         const { channels } = await api.discord.channels(guildId);
         if (generation !== cacheGeneration) return;
-        setFetchedAt(channelsFetchedAt, guildId);
-        set((state) => ({ channels: { ...state.channels, [guildId]: channels }, discordError: null }));
+        const evictedGuildId = setFetchedAt(channelsFetchedAt, guildId);
+        set((state) => {
+          const nextChannels = { ...state.channels, [guildId]: channels };
+          if (evictedGuildId) delete nextChannels[evictedGuildId];
+          return { channels: nextChannels, discordError: null };
+        });
       } catch (error) {
         if (generation === cacheGeneration) set({ discordError: error instanceof Error ? error.message : "Could not load Discord channels." });
       } finally {
@@ -181,8 +190,12 @@ export const useDiscordCacheStore = create<DiscordCacheState>((set, get) => ({
       try {
         const { roles } = await api.discord.roles(guildId);
         if (generation !== cacheGeneration) return;
-        setFetchedAt(rolesFetchedAt, guildId);
-        set((state) => ({ roles: { ...state.roles, [guildId]: roles }, discordError: null }));
+        const evictedGuildId = setFetchedAt(rolesFetchedAt, guildId);
+        set((state) => {
+          const nextRoles = { ...state.roles, [guildId]: roles };
+          if (evictedGuildId) delete nextRoles[evictedGuildId];
+          return { roles: nextRoles, discordError: null };
+        });
       } catch (error) {
         if (generation === cacheGeneration) set({ discordError: error instanceof Error ? error.message : "Could not load Discord roles." });
       } finally {
@@ -202,8 +215,12 @@ export const useDiscordCacheStore = create<DiscordCacheState>((set, get) => ({
       try {
         const res = await api.discord.emojis(guildId);
         if (generation !== cacheGeneration) return;
-        setFetchedAt(emojisFetchedAt, guildId);
-        set((state) => ({ emojis: { ...state.emojis, [guildId]: res.emojis }, discordError: null }));
+        const evictedGuildId = setFetchedAt(emojisFetchedAt, guildId);
+        set((state) => {
+          const nextEmojis = { ...state.emojis, [guildId]: res.emojis };
+          if (evictedGuildId) delete nextEmojis[evictedGuildId];
+          return { emojis: nextEmojis, discordError: null };
+        });
       } catch (error) {
         if (generation === cacheGeneration) set({ discordError: error instanceof Error ? error.message : "Could not load Discord emojis." });
       } finally {
