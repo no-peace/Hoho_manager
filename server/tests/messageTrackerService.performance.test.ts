@@ -1,7 +1,7 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 const mocks = vi.hoisted(() => ({
-  listAll: vi.fn(),
+  listBatch: vi.fn(),
   recordCheckInMemory: vi.fn(),
   deleteById: vi.fn(),
   updateHashAndCheck: vi.fn(),
@@ -15,7 +15,7 @@ const mocks = vi.hoisted(() => ({
 
 vi.mock("../src/repositories/trackedMessageRepository.js", () => ({
   trackedMessageRepository: {
-    listAll: mocks.listAll,
+    listBatch: mocks.listBatch,
     recordCheckInMemory: mocks.recordCheckInMemory,
     deleteById: mocks.deleteById,
     updateHashAndCheck: mocks.updateHashAndCheck,
@@ -65,7 +65,7 @@ describe("message tracker performance safeguards", () => {
   it("memoizes repeated executor and channel-guild lookups within one sync sweep", async () => {
     const payload = { content: "same tracked payload" };
     const hash = computePayloadHash(payload);
-    mocks.listAll.mockResolvedValue([
+    mocks.listBatch.mockResolvedValue([
       {
         id: 1,
         channel_id: "channel-1",
@@ -110,12 +110,13 @@ describe("message tracker performance safeguards", () => {
     const pending = new Promise<unknown[]>((resolve) => {
       release = resolve;
     });
-    mocks.listAll.mockReturnValue(pending);
+    mocks.listBatch.mockReturnValue(pending);
 
     const first = syncTrackedMessages();
     const second = syncTrackedMessages();
 
-    expect(mocks.listAll).toHaveBeenCalledTimes(1);
+    expect(mocks.listBatch).toHaveBeenCalledTimes(1);
+    expect(mocks.listBatch).toHaveBeenCalledWith(0, 50);
     release([]);
     const [firstResult, secondResult] = await Promise.all([first, second]);
 
@@ -123,6 +124,6 @@ describe("message tracker performance safeguards", () => {
     expect(secondResult).toBe(firstResult);
 
     await syncTrackedMessages();
-    expect(mocks.listAll).toHaveBeenCalledTimes(2);
+    expect(mocks.listBatch).toHaveBeenCalledTimes(2);
   });
 });

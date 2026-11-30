@@ -364,7 +364,7 @@ describe("Milestone 3 Challenger 2: Retention & Cache Empirical Verification", (
       }
     });
 
-    it("verifies chunked deletion executes across multiple batches without throwing SQLITE_BUSY or locking errors under concurrent operations", async () => {
+    it("verifies bounded cleanup batches can be resumed without SQLITE_BUSY or locking errors under concurrent operations", async () => {
       const now = Date.now();
       const staleTimestamp = new Date(now - 50 * 86_400_000)
         .toISOString()
@@ -413,7 +413,12 @@ describe("Milestone 3 Challenger 2: Retention & Cache Empirical Verification", (
         }
       })();
 
-      const prunedTotal = await pruneActionLogs(30, batchSize);
+      let prunedTotal = 0;
+      while (true) {
+        const prunedBatch = await pruneActionLogs(30, batchSize);
+        prunedTotal += prunedBatch;
+        if (prunedBatch < batchSize) break;
+      }
       await backgroundWorker;
 
       // No SQLite busy or lock error should have occurred
