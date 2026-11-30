@@ -45,10 +45,18 @@ interface RequestOptions {
   anonymous?: boolean;
   signal?: AbortSignal;
   timeoutMs?: number;
+  actorDiscordId?: string;
 }
 
 const request = async <T>(path: string, options: RequestOptions = {}): Promise<T> => {
-  const { method = "GET", body, anonymous = false, signal, timeoutMs = 15_000 } = options;
+  const {
+    method = "GET",
+    body,
+    anonymous = false,
+    signal,
+    timeoutMs = 15_000,
+    actorDiscordId,
+  } = options;
 
   let response: Response;
   try {
@@ -61,6 +69,7 @@ const request = async <T>(path: string, options: RequestOptions = {}): Promise<T
       headers: {
         ...(body === undefined ? {} : { "Content-Type": "application/json" }),
         ...(anonymous ? {} : { "x-admin-key": env.adminApiKey }),
+        ...(actorDiscordId ? { "x-bot-actor-id": actorDiscordId } : {}),
       },
       body:
         body === undefined
@@ -154,8 +163,8 @@ export const api = {
         ...(body.flows ? { flows: body.flows } : {}),
         ...(body.templateId ? { templateId: body.templateId } : {}),
         ...(body.exploitName ? { exploitName: body.exploitName } : {}),
-        ...(body.authorUserId ? { authorUserId: body.authorUserId } : {}),
       },
+      ...(body.authorUserId ? { actorDiscordId: body.authorUserId } : {}),
     }),
 
   listWeaoExploits,
