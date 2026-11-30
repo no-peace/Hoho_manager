@@ -179,7 +179,7 @@ export const SearchableDiscordSelect: React.FC<Props> = ({
     if (!open || !activeOption || typeof document === "undefined") return;
     document
       .getElementById(`${listboxId}-option-${activeOption.id}`)
-      ?.scrollIntoView({ block: "nearest" });
+      ?.scrollIntoView?.({ block: "nearest" });
   }, [activeOption, listboxId, open]);
 
   const toggleSelection = (id: string, opt?: SelectOption) => {
