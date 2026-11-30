@@ -19,10 +19,18 @@ services:
       PORT: 3001
       CLIENT_ORIGIN: http://localhost:5173
       DATABASE_URL: /app/data/dev.sqlite
+      DEV_AUTH_BYPASS: ${DEV_AUTH_BYPASS:-false}
       DISCORD_PUBLIC_KEY: ${DISCORD_PUBLIC_KEY:-}
       DISCORD_APPLICATION_ID: ${DISCORD_APPLICATION_ID:-}
       DISCORD_BOT_TOKEN: ${DISCORD_BOT_TOKEN:-}
+      DISCORD_CLIENT_ID: ${DISCORD_CLIENT_ID:-}
+      DISCORD_CLIENT_SECRET: ${DISCORD_CLIENT_SECRET:-}
+      DISCORD_REDIRECT_URI: ${DISCORD_REDIRECT_URI:-http://localhost:3001/api/auth/discord/callback}
       ADMIN_API_KEY: ${ADMIN_API_KEY:-dev-admin-key}
+      SESSION_SECRET: ${SESSION_SECRET:-}
+      SESSION_LEGACY_ADMIN_KEY_UNTIL: ${SESSION_LEGACY_ADMIN_KEY_UNTIL:-}
+      OWNER_DISCORD_IDS: ${OWNER_DISCORD_IDS:-}
+      LOG_CHANNEL_ID: ${LOG_CHANNEL_ID:-}
     volumes:
       - sqlite-data:/app/data
     ports:
