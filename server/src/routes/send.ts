@@ -132,7 +132,9 @@ router.post(
       staffCtx?.staffId,
       staffCtx?.isAdmin ? undefined : dbUser?.discord_id,
     );
-    const senderName = dbUser?.username ?? staffCtx?.record?.discord_username ?? "";
+    const senderName = dbUser?.discord_id
+      ? dbUser.username ?? ""
+      : staffCtx?.record?.discord_username ?? "";
     const rawTemplateId = body.templateId;
     let trackingTemplateId: number | null = null;
     if (rawTemplateId !== undefined && rawTemplateId !== null && rawTemplateId !== "") {
