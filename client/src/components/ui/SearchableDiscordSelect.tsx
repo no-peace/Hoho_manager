@@ -48,7 +48,7 @@ export const SearchableDiscordSelect: React.FC<Props> = ({
   const [memberResults, setMemberResults] = useState<SelectOption[]>([]);
   const [isLoadingGuilds, setIsLoadingGuilds] = useState(false);
   const [dropdownRect, setDropdownRect] = useState<DOMRect | null>(null);
-  const [activeOptionIndex, setActiveOptionIndex] = useState(0);
+  const [activeOptionIndex, setActiveOptionIndex] = useState(-1);
   const listboxId = useId();
   const containerRef = useRef<HTMLDivElement>(null);
   const updateRect = () => {
@@ -247,7 +247,7 @@ export const SearchableDiscordSelect: React.FC<Props> = ({
         className="w-full min-w-0 bg-[#1D2230] border border-[#272D3A] rounded px-3 py-1.5 text-xs text-[#F1F3F9] cursor-pointer flex justify-between items-center text-left focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#818CF8]"
         onClick={() => {
           setOpen((current) => !current);
-          setActiveOptionIndex(0);
+          setActiveOptionIndex(-1);
         }}
         aria-label={placeholder || `Select ${type}`}
         aria-expanded={open}
@@ -310,7 +310,7 @@ export const SearchableDiscordSelect: React.FC<Props> = ({
                   autoFocus
                   onChange={(e) => {
                     setSearch(e.target.value);
-                    setActiveOptionIndex(0);
+                    setActiveOptionIndex(-1);
                   }}
                   onKeyDown={(e) => {
                     if (e.key === "ArrowDown") {
