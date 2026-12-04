@@ -1,7 +1,7 @@
 import { Router } from "express";
 import { attachUser, requireAdminKey } from "../middleware/auth.js";
 import { requireStaffPermission } from "../middleware/staffPermissions.js";
-import { trackedMessageRepository } from "../repositories/trackedMessageRepository.js";
+import { trackedMessageRepository, type TrackedMessageRecord } from "../repositories/trackedMessageRepository.js";
 import { templateRepository } from "../repositories/templateRepository.js";
 import { customExecutorRepository } from "../repositories/customExecutorRepository.js";
 import { isCustomExecutorEnabled } from "../utils/customExecutorAccess.js";
@@ -13,6 +13,32 @@ import { assertNoAuthorUserIdOverride, resolveAuthenticatedActorDiscordId } from
 import { canAccessTemplate } from "../utils/templateAccess.js";
 
 const router = Router();
+
+const serializeTrackedMessage = (message: TrackedMessageRecord) => ({
+  id: message.id,
+  channelId: message.channel_id,
+  messageId: message.message_id,
+  templateId: message.template_id,
+  exploitName: message.exploit_name,
+  authorUserId: message.author_user_id,
+  name: message.name ?? null,
+  rawPayload: message.raw_payload ?? null,
+  expiresAt: message.expires_at ?? null,
+  createdAt: message.created_at,
+  updatedAt: message.updated_at,
+  lastCheckedAt: message.last_checked_at,
+});
+
+const parsePositiveQueryInteger = (value: unknown, name: string): number => {
+  if (typeof value !== "string" || !/^\\d+$/.test(value)) {
+    throw ApiError.badRequest(`\`${name}\` must be a positive integer`);
+  }
+  const parsed = Number(value);
+  if (!Number.isSafeInteger(parsed) || parsed <= 0) {
+    throw ApiError.badRequest(`\`${name}\` must be a positive integer`);
+  }
+  return parsed;
+};
 
 const assertStaffGuildAllowed = async (
   req: Express.Request,
@@ -42,7 +68,7 @@ const assertStaffGuildAllowed = async (
 };
 
 /**
- * List only tracking records the caller is authorized to see.
+ * Return one bounded page of tracking records the caller is authorized to see.
  * The admin key can see all records; staff are filtered by both allowlists.
  */
 router.get(
@@ -50,44 +76,31 @@ router.get(
   attachUser,
   requireStaffPermission("edit"),
   asyncHandler(async (req, res) => {
-    const list = await trackedMessageRepository.listAll();
+    const rawLimit = req.query.limit;
+    const limit = rawLimit === undefined ? 25 : parsePositiveQueryInteger(rawLimit, "limit");
+    if (limit > 50) throw ApiError.badRequest("`limit` cannot exceed 50");
+    const beforeId = req.query.beforeId === undefined
+      ? null
+      : parsePositiveQueryInteger(req.query.beforeId, "beforeId");
+    const page = await trackedMessageRepository.listPage(beforeId, limit);
     const staffCtx = req.staffContext;
 
     if (!staffCtx || staffCtx.isAdmin || !staffCtx.record) {
       return res.json({
-        count: list.length,
-        messages: list.map((m) => ({
-          id: m.id,
-          channelId: m.channel_id,
-          messageId: m.message_id,
-          templateId: m.template_id,
-          exploitName: m.exploit_name,
-          authorUserId: m.author_user_id,
-          name: m.name ?? null,
-          rawPayload: m.raw_payload ?? null,
-          expiresAt: m.expires_at ?? null,
-          createdAt: m.created_at,
-          updatedAt: m.updated_at,
-          lastCheckedAt: m.last_checked_at,
-        })),
+        count: page.records.length,
+        messages: page.records.map(serializeTrackedMessage),
+        nextCursor: page.nextCursor,
+        hasMore: page.hasMore,
       });
     }
 
-    const allowedChannels = parseAllowedIds(
-      staffCtx.record.allowed_channel_ids,
-    );
-    const allowedGuilds = parseAllowedIds(
-      staffCtx.record.allowed_guild_ids,
-    );
-
+    const allowedChannels = parseAllowedIds(staffCtx.record.allowed_channel_ids);
+    const allowedGuilds = parseAllowedIds(staffCtx.record.allowed_guild_ids);
     const guildCache = new Map<string, string | null>();
-    const visible = [];
+    const visible: TrackedMessageRecord[] = [];
 
-    for (const message of list) {
-      if (
-        !allowedChannels.includes("*") &&
-        !allowedChannels.includes(message.channel_id)
-      ) {
+    for (const message of page.records) {
+      if (!allowedChannels.includes("*") && !allowedChannels.includes(message.channel_id)) {
         continue;
       }
 
@@ -105,9 +118,7 @@ router.get(
         }
 
         const guildId = guildCache.get(message.channel_id);
-        if (!guildId || !allowedGuilds.includes(guildId)) {
-          continue;
-        }
+        if (!guildId || !allowedGuilds.includes(guildId)) continue;
       }
 
       visible.push(message);
@@ -115,21 +126,44 @@ router.get(
 
     return res.json({
       count: visible.length,
-      messages: visible.map((m) => ({
-        id: m.id,
-        channelId: m.channel_id,
-        messageId: m.message_id,
-        templateId: m.template_id,
-        exploitName: m.exploit_name,
-        authorUserId: m.author_user_id,
-        name: m.name ?? null,
-        rawPayload: m.raw_payload ?? null,
-        expiresAt: m.expires_at ?? null,
-        createdAt: m.created_at,
-        updatedAt: m.updated_at,
-        lastCheckedAt: m.last_checked_at,
-      })),
+      messages: visible.map(serializeTrackedMessage),
+      nextCursor: page.nextCursor,
+      hasMore: page.hasMore,
     });
+  }),
+);
+
+/**
+ * Resolve the latest tracked record for a template without listing the entire
+ * tracking table. Template ownership and the record's channel/guild allowlists
+ * are checked before returning its stored payload.
+ */
+router.get(
+  "/templates/:templateId/tracking",
+  attachUser,
+  requireStaffPermission("edit"),
+  asyncHandler(async (req, res) => {
+    const templateId = parsePositiveQueryInteger(req.params.templateId, "templateId");
+    const template = await templateRepository.findById(templateId);
+    if (!template) throw ApiError.notFound("Template not found");
+
+    const staffCtx = req.staffContext;
+    if (!canAccessTemplate(template, req.user?.id, Boolean(staffCtx?.isAdmin))) {
+      throw ApiError.forbidden("You cannot access this private template");
+    }
+
+    const message = await trackedMessageRepository.findLatestByTemplateId(templateId);
+    if (!message) return res.json({ message: null });
+
+    if (staffCtx && !staffCtx.isAdmin && staffCtx.record) {
+      const allowedChannels = parseAllowedIds(staffCtx.record.allowed_channel_ids);
+      if (!allowedChannels.includes("*") && !allowedChannels.includes(message.channel_id)) {
+        throw ApiError.forbidden(`You are not allowed to access channel ${message.channel_id}`);
+      }
+      await assertStaffGuildAllowed(req, message.channel_id);
+    }
+
+    return res.json({ message: serializeTrackedMessage(message) });
   }),
 );
 
