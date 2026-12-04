@@ -425,7 +425,7 @@ export const SearchableDiscordSelect: React.FC<Props> = ({
                     );
                     })}
                   </div>
-                )}
+                ) : null}
               </div>
             </div>
             </>
