@@ -434,7 +434,7 @@ export const BackupsModal: React.FC<{ open: boolean; onClose: () => void }> = ({
   const trackedByTemplate = new Map<number, TrackedMessageSummary>(
     trackedList
       .filter((item) => Number.isFinite(Number(item.templateId)) && Number(item.templateId) > 0)
-      .map((item) => [Number(item.templateId), item]),
+      .map((item): [number, TrackedMessageSummary] => [Number(item.templateId), item]),
   );
   const items = [
     ...templates.map((item) => {
