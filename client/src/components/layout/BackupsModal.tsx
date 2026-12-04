@@ -662,7 +662,8 @@ export const BackupsModal: React.FC<{ open: boolean; onClose: () => void }> = ({
                   editorData?.edit_message_id === item.source.messageId &&
                   (() => {
                     try {
-                      return Boolean(item.source.rawPayload) &&
+                      return typeof item.source.rawPayload === "string" &&
+                        item.source.rawPayload.length > 0 &&
                         JSON.stringify(getEditorPayload()) !== JSON.stringify(JSON.parse(item.source.rawPayload));
                     } catch {
                       return false;
