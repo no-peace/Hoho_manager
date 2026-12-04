@@ -72,6 +72,7 @@ export const BackupsModal: React.FC<{ open: boolean; onClose: () => void }> = ({
   const { showToast, openConfirm } = useGlobalStore();
   const fileInputRef = useRef<HTMLInputElement>(null);
   const trackedListGeneration = useRef(0);
+  const templateEditGeneration = useRef(0);
 
   const refreshTracked = async (isCurrent: () => boolean = () => true) => {
     const generation = ++trackedListGeneration.current;
@@ -222,11 +223,29 @@ export const BackupsModal: React.FC<{ open: boolean; onClose: () => void }> = ({
     }
   };
 
-  const beginEditTemplate = (item: any) => {
+  const beginEditTemplate = async (item: any) => {
+    const generation = ++templateEditGeneration.current;
     setEditingKey(`template-${item.id}`);
     setEditName(item.name);
     setEditTracked(Boolean(item.is_tracked || item.trackingRecord));
-    setEditExpiresAt(item.expires_at ? new Date(item.expires_at).toISOString() : null);
+    setEditExpiresAt(
+      item.trackingRecord?.expiresAt
+        ? new Date(item.trackingRecord.expiresAt).toISOString()
+        : item.expires_at
+          ? new Date(item.expires_at).toISOString()
+          : null,
+    );
+
+    if (!item.trackingRecord) {
+      try {
+        const { message } = await api.tracking.byTemplate(item.id);
+        if (generation !== templateEditGeneration.current || !message) return;
+        setEditTracked(true);
+        setEditExpiresAt(message.expiresAt ? new Date(message.expiresAt).toISOString() : null);
+      } catch {
+        // The template can still be edited when no linked tracking record is accessible.
+      }
+    }
   };
 
   const beginEditTracked = (item: any) => {
@@ -252,7 +271,7 @@ export const BackupsModal: React.FC<{ open: boolean; onClose: () => void }> = ({
         });
         await refresh();
         const trackingRecord = item.trackingRecord ??
-          (item.is_tracked ? (await api.tracking.byTemplate(item.id)).message : null);
+          (await api.tracking.byTemplate(item.id)).message;
         if (trackingRecord) {
           if (editTracked) {
             await api.tracking.update(trackingRecord.id, {
