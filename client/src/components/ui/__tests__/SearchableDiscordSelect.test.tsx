@@ -180,6 +180,24 @@ describe("SearchableDiscordSelect (OF-01 Coordinate Containment & Clamping)", ()
     expect(handleChange).toHaveBeenCalledWith("chan_1");
   });
 
+  it("restores focus to the trigger when Escape closes the selector", () => {
+    render(
+      <SearchableDiscordSelect
+        type="channel"
+        guildId="guild_1"
+        value=""
+        onChange={vi.fn()}
+      />,
+    );
+
+    const trigger = screen.getByRole("button", { name: "Select..." });
+    fireEvent.click(trigger);
+    fireEvent.keyDown(screen.getByRole("combobox"), { key: "Escape" });
+
+    expect(document.activeElement).toBe(trigger);
+    expect(screen.queryByRole("combobox")).toBeNull();
+  });
+
   it("displays manual snowflake option when entering a 17-20 digit ID", () => {
     render(
       <SearchableDiscordSelect

@@ -51,6 +51,7 @@ export const SearchableDiscordSelect: React.FC<Props> = ({
   const [activeOptionIndex, setActiveOptionIndex] = useState(-1);
   const listboxId = useId();
   const containerRef = useRef<HTMLDivElement>(null);
+  const triggerRef = useRef<HTMLButtonElement>(null);
   const updateRect = () => {
     if (containerRef.current) {
       setDropdownRect(containerRef.current.getBoundingClientRect());
@@ -195,6 +196,7 @@ export const SearchableDiscordSelect: React.FC<Props> = ({
       onChange(id);
       if (opt && onSelectOption) onSelectOption(opt);
       setOpen(false);
+      triggerRef.current?.focus();
     }
   };
 
@@ -250,6 +252,7 @@ export const SearchableDiscordSelect: React.FC<Props> = ({
       )}
 
       <button
+        ref={triggerRef}
         type="button"
         className="w-full min-w-0 bg-[#1D2230] border border-[#272D3A] rounded px-3 py-1.5 text-xs text-[#F1F3F9] cursor-pointer flex justify-between items-center text-left focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#818CF8]"
         onClick={() => {
@@ -287,7 +290,14 @@ export const SearchableDiscordSelect: React.FC<Props> = ({
           return (
             <>
               {isMobile && (
-                <div className="fixed inset-0 z-[9998] bg-black/50" onClick={() => setOpen(false)} aria-hidden="true" />
+                <div
+                  className="fixed inset-0 z-[9998] bg-black/50"
+                  onClick={() => {
+                    setOpen(false);
+                    triggerRef.current?.focus();
+                  }}
+                  aria-hidden="true"
+                />
               )}
               <div
                 ref={portalRef}
@@ -323,13 +333,15 @@ export const SearchableDiscordSelect: React.FC<Props> = ({
                     if (e.key === "ArrowDown") {
                       e.preventDefault();
                       setActiveOptionIndex((current) =>
-                        Math.min(current + 1, Math.max(0, filteredOptions.length - 1)),
+                        Math.min(Math.max(current, -1) + 1, Math.max(0, filteredOptions.length - 1)),
                       );
                     } else if (e.key === "ArrowUp") {
                       e.preventDefault();
-                      setActiveOptionIndex((current) =>
-                        current < 0 ? filteredOptions.length - 1 : Math.max(0, current - 1),
-                      );
+                      setActiveOptionIndex((current) => {
+                        const lastIndex = Math.max(0, filteredOptions.length - 1);
+                        const normalized = Math.min(current, lastIndex);
+                        return normalized < 0 ? lastIndex : Math.max(0, normalized - 1);
+                      });
                     } else if (e.key === "Enter") {
                       e.preventDefault();
                       if (isSnowflake) {
@@ -339,6 +351,7 @@ export const SearchableDiscordSelect: React.FC<Props> = ({
                       }
                     } else if (e.key === "Escape") {
                       setOpen(false);
+                      triggerRef.current?.focus();
                     }
                   }}
                 />
