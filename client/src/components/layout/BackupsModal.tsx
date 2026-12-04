@@ -37,6 +37,8 @@ export const BackupsModal: React.FC<{ open: boolean; onClose: () => void }> = ({
   const [editName, setEditName] = useState("");
   const [editTracked, setEditTracked] = useState(false);
   const [editExpiresAt, setEditExpiresAt] = useState<string | null>(null);
+  const [editTrackingRecordId, setEditTrackingRecordId] = useState<number | null>(null);
+  const [loadingTemplateTracking, setLoadingTemplateTracking] = useState(false);
   const [trackedList, setTrackedList] = useState<TrackedMessageSummary[]>([]);
   const [loadingTracked, setLoadingTracked] = useState(false);
   const [trackedNextCursor, setTrackedNextCursor] = useState<number | null>(null);
@@ -228,6 +230,7 @@ export const BackupsModal: React.FC<{ open: boolean; onClose: () => void }> = ({
     setEditingKey(`template-${item.id}`);
     setEditName(item.name);
     setEditTracked(Boolean(item.is_tracked || item.trackingRecord));
+    setEditTrackingRecordId(item.trackingRecord?.id ?? null);
     setEditExpiresAt(
       item.trackingRecord?.expiresAt
         ? new Date(item.trackingRecord.expiresAt).toISOString()
@@ -237,14 +240,25 @@ export const BackupsModal: React.FC<{ open: boolean; onClose: () => void }> = ({
     );
 
     if (!item.trackingRecord) {
+      setLoadingTemplateTracking(true);
       try {
         const { message } = await api.tracking.byTemplate(item.id);
-        if (generation !== templateEditGeneration.current || !message) return;
-        setEditTracked(true);
-        setEditExpiresAt(message.expiresAt ? new Date(message.expiresAt).toISOString() : null);
-      } catch {
-        // The template can still be edited when no linked tracking record is accessible.
+        if (generation !== templateEditGeneration.current) return;
+        if (message) {
+          setEditTrackingRecordId(message.id);
+          setEditTracked(true);
+          setEditExpiresAt(message.expiresAt ? new Date(message.expiresAt).toISOString() : null);
+        }
+      } catch (error: unknown) {
+        if (generation === templateEditGeneration.current) {
+          const message = error instanceof Error ? error.message : "Unknown error";
+          showToast(`Could not load linked tracking details: ${message}`, "error");
+        }
+      } finally {
+        if (generation === templateEditGeneration.current) setLoadingTemplateTracking(false);
       }
+    } else {
+      setLoadingTemplateTracking(false);
     }
   };
 
@@ -270,17 +284,16 @@ export const BackupsModal: React.FC<{ open: boolean; onClose: () => void }> = ({
           isTracked: editTracked,
         });
         await refresh();
-        const trackingRecord = item.trackingRecord ??
-          (await api.tracking.byTemplate(item.id)).message;
-        if (trackingRecord) {
+        const trackingRecordId = item.trackingRecord?.id ?? editTrackingRecordId;
+        if (trackingRecordId !== null) {
           if (editTracked) {
-            await api.tracking.update(trackingRecord.id, {
+            await api.tracking.update(trackingRecordId, {
               name: editName.trim() || null,
               expiresAt: editExpiresAt,
               track: true,
             });
           } else {
-            await api.tracking.untrack(trackingRecord.id);
+            await api.tracking.untrack(trackingRecordId);
           }
           await refreshTracked();
         }
@@ -293,6 +306,9 @@ export const BackupsModal: React.FC<{ open: boolean; onClose: () => void }> = ({
         await refreshTracked();
       }
       setEditingKey(null);
+      setEditTrackingRecordId(null);
+      templateEditGeneration.current += 1;
+      setLoadingTemplateTracking(false);
       showToast("Backup settings updated", "success");
     } catch (error: any) {
       showToast(error?.message || "Failed to update backup", "error");
@@ -693,8 +709,26 @@ export const BackupsModal: React.FC<{ open: boolean; onClose: () => void }> = ({
                     />
                   </div>
                   <div className="flex justify-end gap-2">
-                    <Button size="sm" variant="ghost" onClick={() => setEditingKey(null)}>Cancel</Button>
-                    <Button size="sm" variant="primary" onClick={() => void saveItemEdit(item.source, item.kind)}>Save Changes</Button>
+                    <Button
+                      size="sm"
+                      variant="ghost"
+                      onClick={() => {
+                        setEditingKey(null);
+                        setEditTrackingRecordId(null);
+                        templateEditGeneration.current += 1;
+                        setLoadingTemplateTracking(false);
+                      }}
+                    >
+                      Cancel
+                    </Button>
+                    <Button
+                      size="sm"
+                      variant="primary"
+                      disabled={item.kind === "template" && loadingTemplateTracking}
+                      onClick={() => void saveItemEdit(item.source, item.kind)}
+                    >
+                      Save Changes
+                    </Button>
                   </div>
                 </motion.div>
               )}
