@@ -372,6 +372,7 @@ describe("bot/commands: Slash Command Suite", () => {
         updated: 8,
         removed: 2,
         errors: 0,
+        hasMore: false,
       });
 
       const command = new SyncCommand(mockContext, {});

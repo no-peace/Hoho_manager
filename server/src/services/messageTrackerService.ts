@@ -62,27 +62,33 @@ export interface SyncResult {
   updated: number;
   removed: number;
   errors: number;
+  hasMore: boolean;
 }
 
 const TRACKED_MESSAGE_SYNC_BATCH_SIZE = 50;
 let trackedMessageSyncCursorId = 0;
 
 const runTrackedMessageSync = async (): Promise<SyncResult> => {
-  const records = await trackedMessageRepository.listBatch(
+  const fetchedRecords = await trackedMessageRepository.listBatch(
     trackedMessageSyncCursorId,
-    TRACKED_MESSAGE_SYNC_BATCH_SIZE,
+    TRACKED_MESSAGE_SYNC_BATCH_SIZE + 1,
   );
+  const hasMore = fetchedRecords.length > TRACKED_MESSAGE_SYNC_BATCH_SIZE;
+  const records = fetchedRecords.slice(0, TRACKED_MESSAGE_SYNC_BATCH_SIZE);
   if (records.length === 0) {
     trackedMessageSyncCursorId = 0;
-    return { checked: 0, updated: 0, removed: 0, errors: 0 };
+    return { checked: 0, updated: 0, removed: 0, errors: 0, hasMore: false };
   }
 
-  trackedMessageSyncCursorId = records[records.length - 1]!.id;
-  if (records.length < TRACKED_MESSAGE_SYNC_BATCH_SIZE) {
-    trackedMessageSyncCursorId = 0;
-  }
+  trackedMessageSyncCursorId = hasMore ? records[records.length - 1]!.id : 0;
 
-  const result: SyncResult = { checked: records.length, updated: 0, removed: 0, errors: 0 };
+  const result: SyncResult = {
+    checked: records.length,
+    updated: 0,
+    removed: 0,
+    errors: 0,
+    hasMore,
+  };
 
   // A polling sweep often sees many messages backed by the same executor or
   // template. Reuse each lookup for this sweep instead of issuing N identical

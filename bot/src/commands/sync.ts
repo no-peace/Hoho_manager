@@ -9,7 +9,7 @@ export class SyncCommand extends Command {
     super(context, {
       ...options,
       name: "sync",
-      description: "Synchronize and update all tracked messages across channels",
+      description: "Synchronize the next batch of tracked messages across channels",
     });
   }
 
@@ -49,11 +49,12 @@ export class SyncCommand extends Command {
 
       await interaction.editReply({
         content: [
-          `🔄 **Tracked Messages Synchronized**`,
+          `🔄 **Tracked Message Batch Synchronized**`,
           `> • **Checked:** \`${result.checked}\` message(s)`,
           `> • **Updated:** \`${result.updated}\` message(s)`,
           `> • **Pruned / Expired:** \`${result.removed}\` message(s)`,
           ...(result.errors > 0 ? [`> • ⚠️ **Errors:** \`${result.errors}\``] : []),
+          ...(result.hasMore ? ["> • More messages remain. Run /sync again; background sync will continue automatically."] : []),
         ].join("\n"),
       });
 

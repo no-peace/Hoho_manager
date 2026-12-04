@@ -125,12 +125,13 @@ export const syncTrackedMessages = async (): Promise<{
   updated: number;
   removed: number;
   errors: number;
+  hasMore: boolean;
 }> => {
-  const data = await request<{ ok: boolean; result: { checked: number; updated: number; removed: number; errors: number } }>(
+  const data = await request<{ ok: boolean; result: { checked: number; updated: number; removed: number; errors: number; hasMore: boolean } }>(
     "/api/tracking/sync",
     { method: "POST", timeoutMs: 60_000 },
   );
-  return data?.result ?? { checked: 0, updated: 0, removed: 0, errors: 0 };
+  return data?.result ?? { checked: 0, updated: 0, removed: 0, errors: 0, hasMore: false };
 };
 
 export const api = {

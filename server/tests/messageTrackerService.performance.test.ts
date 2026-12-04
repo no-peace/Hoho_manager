@@ -92,8 +92,8 @@ describe("message tracker performance safeguards", () => {
 
     const result = await syncTrackedMessages();
 
-    expect(result).toEqual({ checked: 2, updated: 0, removed: 0, errors: 0 });
-    expect(mocks.listBatch).toHaveBeenCalledWith(0, 50);
+    expect(result).toEqual({ checked: 2, updated: 0, removed: 0, errors: 0, hasMore: false });
+    expect(mocks.listBatch).toHaveBeenCalledWith(0, 51);
     expect(mocks.findByTitle).toHaveBeenCalledTimes(1);
     // Two tracked messages in the same channel require only one Discord channel lookup.
     expect(mocks.getChannelGuildId).toHaveBeenCalledTimes(1);
@@ -104,6 +104,43 @@ describe("message tracker performance safeguards", () => {
     expect(mocks.recordCheckInMemory).toHaveBeenNthCalledWith(1, 1);
     expect(mocks.recordCheckInMemory).toHaveBeenNthCalledWith(2, 2);
     expect(mocks.updateHashAndCheck).not.toHaveBeenCalled();
+  });
+
+  it("continues from the previous cursor when more than one batch remains", async () => {
+    const payload = { content: "same tracked payload" };
+    const hash = computePayloadHash(payload);
+    const records = Array.from({ length: 51 }, (_, index) => ({
+      id: index + 1,
+      channel_id: "channel-1",
+      message_id: `message-${index + 1}`,
+      template_id: null,
+      exploit_name: null,
+      author_user_id: null,
+      raw_payload: JSON.stringify(payload),
+      last_payload_hash: hash,
+      expires_at: null,
+    }));
+    mocks.listBatch.mockResolvedValueOnce(records).mockResolvedValueOnce([]);
+
+    const firstResult = await syncTrackedMessages();
+    expect(firstResult).toEqual({
+      checked: 50,
+      updated: 0,
+      removed: 0,
+      errors: 0,
+      hasMore: true,
+    });
+    expect(mocks.listBatch).toHaveBeenNthCalledWith(1, 0, 51);
+
+    const secondResult = await syncTrackedMessages();
+    expect(secondResult).toEqual({
+      checked: 0,
+      updated: 0,
+      removed: 0,
+      errors: 0,
+      hasMore: false,
+    });
+    expect(mocks.listBatch).toHaveBeenNthCalledWith(2, 50, 51);
   });
 
   it("shares an in-flight sweep instead of starting overlapping polling work", async () => {
@@ -117,11 +154,11 @@ describe("message tracker performance safeguards", () => {
     const second = syncTrackedMessages();
 
     expect(mocks.listBatch).toHaveBeenCalledTimes(1);
-    expect(mocks.listBatch).toHaveBeenCalledWith(0, 50);
+    expect(mocks.listBatch).toHaveBeenCalledWith(0, 51);
     release([]);
     const [firstResult, secondResult] = await Promise.all([first, second]);
 
-    expect(firstResult).toEqual({ checked: 0, updated: 0, removed: 0, errors: 0 });
+    expect(firstResult).toEqual({ checked: 0, updated: 0, removed: 0, errors: 0, hasMore: false });
     expect(secondResult).toBe(firstResult);
 
     await syncTrackedMessages();
