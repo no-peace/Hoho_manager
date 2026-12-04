@@ -9,14 +9,14 @@
  * Docs: https://pm2.keymetrics.io/docs/usage/application-declaration/
  *
  * ── Why fork mode, not cluster ────────────────────────────────────────────────
- * PM2's `exec_mode: "cluster"` (`-i max`) load-balances across CPU cores, but it
- * starts *several OS processes*. This app stores its data in a single SQLite file
- * via better-sqlite3, which is a synchronous, single-process embedded database:
- * two writers on one file is how you get `SQLITE_BUSY` and, eventually, a corrupt
- * database. So the API runs as exactly one forked process.
+ * PM2's `exec_mode: "cluster"` (`-i max`) starts several OS processes. The API
+ * owns process-local caches, the tracked-message cursor, and periodic maintenance
+ * work; clustering would duplicate background sweeps and split that state. Keep
+ * exactly one API fork. Development/tests may use local SQLite; production uses
+ * the Turso HTTP pipeline.
  *
- * Scale the API horizontally **only after** moving off SQLite onto Postgres 
- * `server/src/repositories/` is the swap point (see docs/DEPLOYMENT.md §9).
+ * Scale horizontally only after moving background workers and process-local
+ * coordination to shared services and verifying the database plan can support it.
  */
 
 const path = require("node:path");

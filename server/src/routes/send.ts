@@ -493,7 +493,7 @@ weaoInterpolated = interpolateObject(weaoInterpolated, sendVars);
         log.warn("Failed to auto-track message:", trackErr);
       }
     };
-    
+
     const urlFiles = await fetchUrlAttachments(body.attachments);
     if (uploadedFiles.length + urlFiles.length > 10) {
       throw ApiError.badRequest("Too many attachments: maximum 10 allowed per message");
