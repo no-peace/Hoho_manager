@@ -30,7 +30,7 @@ const serializeTrackedMessage = (message: TrackedMessageRecord) => ({
 });
 
 const parsePositiveQueryInteger = (value: unknown, name: string): number => {
-  if (typeof value !== "string" || !/^\\d+$/.test(value)) {
+  if (typeof value !== "string" || !/^\d+$/.test(value)) {
     throw ApiError.badRequest(`\`${name}\` must be a positive integer`);
   }
   const parsed = Number(value);
