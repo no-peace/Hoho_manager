@@ -469,11 +469,13 @@ export const BackupsModal: React.FC<{ open: boolean; onClose: () => void }> = ({
     }
   };
 
-  const trackedByTemplate = new Map<number, TrackedMessageSummary>(
-    trackedList
-      .filter((item) => Number.isFinite(Number(item.templateId)) && Number(item.templateId) > 0)
-      .map((item): [number, TrackedMessageSummary] => [Number(item.templateId), item]),
-  );
+  const trackedByTemplate = new Map<number, TrackedMessageSummary>();
+  for (const item of trackedList) {
+    const templateId = Number(item.templateId);
+    if (Number.isSafeInteger(templateId) && templateId > 0 && !trackedByTemplate.has(templateId)) {
+      trackedByTemplate.set(templateId, item);
+    }
+  }
   const items = [
     ...templates.map((item) => {
       const linkedTracking = trackedByTemplate.get(item.id);
