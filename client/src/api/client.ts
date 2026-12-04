@@ -42,6 +42,28 @@ export class ApiRequestError extends Error {
   }
 }
 
+export interface TrackedMessageSummary {
+  id: number;
+  channelId: string;
+  messageId: string;
+  templateId: number | null;
+  exploitName: string | null;
+  authorUserId: string | null;
+  name: string | null;
+  rawPayload: string | null;
+  expiresAt: string | null;
+  createdAt: number;
+  updatedAt: number;
+  lastCheckedAt: number;
+}
+
+export interface TrackedMessagePage {
+  count: number;
+  messages: TrackedMessageSummary[];
+  nextCursor: number | null;
+  hasMore: boolean;
+}
+
 import type { CurrentUser } from "../store/globalStore";
 
 interface RequestOptions {
@@ -350,7 +372,15 @@ export const api = {
   },
 
   tracking: {
-    list: () => request<{ messages: any[] }>("/api/tracking/messages"),
+    list: (beforeId?: number) => {
+      const query = new URLSearchParams({ limit: "25" });
+      if (beforeId !== undefined) query.set("beforeId", String(beforeId));
+      return request<TrackedMessagePage>(`/api/tracking/messages?${query.toString()}`);
+    },
+    byTemplate: (templateId: number) =>
+      request<{ message: TrackedMessageSummary | null }>(
+        `/api/tracking/templates/${encodeURIComponent(String(templateId))}/tracking`,
+      ),
     sync: () =>
       request<{
         ok: boolean;
