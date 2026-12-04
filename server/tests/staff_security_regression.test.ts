@@ -120,6 +120,46 @@ describe("Phase 2 staff security regressions", () => {
     expect(json.ok).toBe(true);
   });
 
+  it("paginates tracked-message results with a stable ID cursor", async () => {
+    const first = await trackedMessageRepository.upsert({
+      channel_id: "channel_123",
+      message_id: "pagination_message_1",
+      last_payload_hash: "pagination-hash-1",
+    });
+    const second = await trackedMessageRepository.upsert({
+      channel_id: "channel_123",
+      message_id: "pagination_message_2",
+      last_payload_hash: "pagination-hash-2",
+    });
+
+    try {
+      const firstPageResponse = await fetch(
+        `${baseUrl}/api/tracking/messages?limit=1`,
+        { headers: { "x-admin-key": env.adminApiKey } },
+      );
+      expect(firstPageResponse.status).toBe(200);
+      const firstPage = await firstPageResponse.json();
+      expect(firstPage.messages).toHaveLength(1);
+      expect(firstPage.messages[0].id).toBe(second.id);
+      expect(firstPage.hasMore).toBe(true);
+      expect(firstPage.nextCursor).toBe(second.id);
+
+      const secondPageResponse = await fetch(
+        `${baseUrl}/api/tracking/messages?limit=1&beforeId=${firstPage.nextCursor}`,
+        { headers: { "x-admin-key": env.adminApiKey } },
+      );
+      expect(secondPageResponse.status).toBe(200);
+      const secondPage = await secondPageResponse.json();
+      expect(secondPage.messages).toHaveLength(1);
+      expect(secondPage.messages[0].id).toBe(first.id);
+      expect(secondPage.hasMore).toBe(false);
+      expect(secondPage.nextCursor).toBeNull();
+    } finally {
+      await trackedMessageRepository.delete("channel_123", "pagination_message_1");
+      await trackedMessageRepository.delete("channel_123", "pagination_message_2");
+    }
+  });
+
   it("blocks staff from tracking a message in a disallowed guild", async () => {
     const staffId = "123456789012345678";
     await createStaff(staffId);
