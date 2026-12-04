@@ -263,6 +263,9 @@ export const BackupsModal: React.FC<{ open: boolean; onClose: () => void }> = ({
   };
 
   const beginEditTracked = (item: any) => {
+    templateEditGeneration.current += 1;
+    setLoadingTemplateTracking(false);
+    setEditTrackingRecordId(null);
     setEditingKey(`tracked-${item.id}`);
     setEditName(item.name || `Message ${item.messageId}`);
     setEditTracked(true);
