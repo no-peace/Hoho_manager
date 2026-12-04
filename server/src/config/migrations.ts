@@ -471,4 +471,11 @@ export const migrations: readonly Migration[] = [
       WHERE action_type = 'send_webhook_message';
     `,
   },
+  {
+    id: "025_tracked_message_template_lookup",
+    sql: `
+      CREATE INDEX IF NOT EXISTS idx_tracked_messages_template_updated
+        ON tracked_messages(template_id, updated_at DESC, id DESC);
+    `,
+  },
 ];

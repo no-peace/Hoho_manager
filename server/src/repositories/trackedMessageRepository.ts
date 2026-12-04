@@ -149,14 +149,45 @@ export const trackedMessageRepository = {
     }));
   },
 
-  async listAll(): Promise<TrackedMessageRecord[]> {
+  async listPage(
+    beforeId: number | null,
+    limit: number,
+  ): Promise<{
+    records: TrackedMessageRecord[];
+    nextCursor: number | null;
+    hasMore: boolean;
+  }> {
+    const boundedLimit = Math.min(50, Math.max(1, Math.floor(limit)));
     const rows = await db.query<TrackedMessageRecord>(
-      `SELECT * FROM tracked_messages ORDER BY updated_at DESC`,
+      beforeId === null
+        ? `SELECT * FROM tracked_messages ORDER BY id DESC LIMIT @limit`
+        : `SELECT * FROM tracked_messages WHERE id < @beforeId ORDER BY id DESC LIMIT @limit`,
+      {
+        ...(beforeId === null ? {} : { beforeId }),
+        limit: boundedLimit + 1,
+      },
     );
-    return rows.map((row) => ({
+    const hasMore = rows.length > boundedLimit;
+    const pageRows = hasMore ? rows.slice(0, boundedLimit) : rows;
+    const records = pageRows.map((row) => ({
       ...row,
       last_checked_at: Math.max(row.last_checked_at ?? 0, lastCheckedById.get(row.id) ?? 0),
     }));
+    return {
+      records,
+      nextCursor: hasMore && records.length > 0 ? records[records.length - 1]!.id : null,
+      hasMore,
+    };
+  },
+
+  async findLatestByTemplateId(templateId: number): Promise<TrackedMessageRecord | undefined> {
+    return db.get<TrackedMessageRecord>(
+      `SELECT * FROM tracked_messages
+       WHERE template_id = @templateId
+       ORDER BY updated_at DESC, id DESC
+       LIMIT 1`,
+      { templateId },
+    );
   },
 
   async findById(id: number): Promise<TrackedMessageRecord | undefined> {
