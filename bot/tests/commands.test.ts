@@ -395,6 +395,30 @@ describe("bot/commands: Slash Command Suite", () => {
       });
     });
 
+    it("reports when additional tracked-message batches remain", async () => {
+      const { api: apiClient } = await import("../src/lib/api.js");
+      vi.mocked(apiClient.syncTrackedMessages).mockResolvedValueOnce({
+        checked: 50,
+        updated: 4,
+        removed: 0,
+        errors: 0,
+        hasMore: true,
+      });
+
+      const command = new SyncCommand(mockContext, {});
+      const interaction: any = {
+        user: { id: "111111111111111111" },
+        deferReply: vi.fn().mockResolvedValue(undefined),
+        editReply: vi.fn().mockResolvedValue(undefined),
+      };
+
+      await command.chatInputRun(interaction);
+
+      expect(interaction.editReply).toHaveBeenCalledWith({
+        content: expect.stringContaining("More messages remain. Run /sync again"),
+      });
+    });
+
     it("reports synchronization failures without throwing", async () => {
       const { api: apiClient } = await import("../src/lib/api.js");
       vi.mocked(apiClient.syncTrackedMessages).mockRejectedValueOnce(new Error("API unavailable"));
