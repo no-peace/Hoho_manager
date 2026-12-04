@@ -11,7 +11,11 @@ import { useMessageStore } from "../../store/messageStore";
 import { useActionStore } from "../../store/actionStore";
 import { useGlobalStore, getServerNow } from "../../store/globalStore";
 import { downloadJson, getEditorModeForDiscordMessage, parseImportedJson, toQueryData } from "../../utils/exportImport";
-import api, { request, type TrackedMessageSummary } from "../../api/client";
+import api, { request, type TemplateSummary, type TrackedMessageSummary } from "../../api/client";
+
+type TemplateWithTracking = TemplateSummary & {
+  trackingRecord?: TrackedMessageSummary;
+};
 
 const ScheduledMessageModal = React.lazy(() => import("./ScheduledMessageModal").then((module) => ({ default: module.ScheduledMessageModal })));
 
@@ -225,7 +229,7 @@ export const BackupsModal: React.FC<{ open: boolean; onClose: () => void }> = ({
     }
   };
 
-  const beginEditTemplate = async (item: any) => {
+  const beginEditTemplate = async (item: TemplateWithTracking) => {
     const generation = ++templateEditGeneration.current;
     setEditingKey(`template-${item.id}`);
     setEditName(item.name);
@@ -262,7 +266,7 @@ export const BackupsModal: React.FC<{ open: boolean; onClose: () => void }> = ({
     }
   };
 
-  const beginEditTracked = (item: any) => {
+  const beginEditTracked = (item: TrackedMessageSummary) => {
     templateEditGeneration.current += 1;
     setLoadingTemplateTracking(false);
     setEditTrackingRecordId(null);
@@ -272,7 +276,10 @@ export const BackupsModal: React.FC<{ open: boolean; onClose: () => void }> = ({
     setEditExpiresAt(item.expiresAt ? new Date(item.expiresAt).toISOString() : null);
   };
 
-  const saveItemEdit = async (item: any, kind: "template" | "tracked") => {
+  const saveItemEdit = async (
+    item: TemplateWithTracking | TrackedMessageSummary,
+    kind: "template" | "tracked",
+  ) => {
     try {
       if (editExpiresAt) {
         const expiry = new Date(editExpiresAt);
@@ -281,13 +288,15 @@ export const BackupsModal: React.FC<{ open: boolean; onClose: () => void }> = ({
         }
       }
       if (kind === "template") {
+        if (!("user_id" in item)) throw new Error("Template record is invalid.");
         await api.templates.update(item.id, {
           name: editName.trim() || "Untitled Backup",
           expiresAt: editExpiresAt,
           isTracked: editTracked,
         });
         await refresh();
-        const trackingRecordId = item.trackingRecord?.id ?? editTrackingRecordId;
+        const trackingRecordId =
+          ("trackingRecord" in item ? item.trackingRecord?.id : undefined) ?? editTrackingRecordId;
         if (trackingRecordId !== null) {
           if (editTracked) {
             await api.tracking.update(trackingRecordId, {
@@ -301,6 +310,7 @@ export const BackupsModal: React.FC<{ open: boolean; onClose: () => void }> = ({
           await refreshTracked();
         }
       } else {
+        if (!("channelId" in item)) throw new Error("Tracked message record is invalid.");
         await api.tracking.update(item.id, {
           name: editName.trim() || null,
           expiresAt: editExpiresAt,
@@ -313,8 +323,8 @@ export const BackupsModal: React.FC<{ open: boolean; onClose: () => void }> = ({
       templateEditGeneration.current += 1;
       setLoadingTemplateTracking(false);
       showToast("Backup settings updated", "success");
-    } catch (error: any) {
-      showToast(error?.message || "Failed to update backup", "error");
+    } catch (error: unknown) {
+      showToast(error instanceof Error ? error.message : "Failed to update backup", "error");
     }
   };
 
