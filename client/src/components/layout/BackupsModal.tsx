@@ -11,7 +11,7 @@ import { useMessageStore } from "../../store/messageStore";
 import { useActionStore } from "../../store/actionStore";
 import { useGlobalStore, getServerNow } from "../../store/globalStore";
 import { downloadJson, getEditorModeForDiscordMessage, parseImportedJson, toQueryData } from "../../utils/exportImport";
-import api, { request } from "../../api/client";
+import api, { request, type TrackedMessageSummary } from "../../api/client";
 
 const ScheduledMessageModal = React.lazy(() => import("./ScheduledMessageModal").then((module) => ({ default: module.ScheduledMessageModal })));
 
@@ -37,8 +37,11 @@ export const BackupsModal: React.FC<{ open: boolean; onClose: () => void }> = ({
   const [editName, setEditName] = useState("");
   const [editTracked, setEditTracked] = useState(false);
   const [editExpiresAt, setEditExpiresAt] = useState<string | null>(null);
-  const [trackedList, setTrackedList] = useState<any[]>([]);
+  const [trackedList, setTrackedList] = useState<TrackedMessageSummary[]>([]);
   const [loadingTracked, setLoadingTracked] = useState(false);
+  const [trackedNextCursor, setTrackedNextCursor] = useState<number | null>(null);
+  const [trackedHasMore, setTrackedHasMore] = useState(false);
+  const [loadingMoreTracked, setLoadingMoreTracked] = useState(false);
   const [scheduleRows, setScheduleRows] = useState<Array<{ id: number; channel_id: string; next_run_at: string | null; enabled: number; cron_expr: string | null }>>([]);
   const [loadingSchedules, setLoadingSchedules] = useState(false);
   const [scheduleModalOpen, setScheduleModalOpen] = useState(false);
@@ -68,19 +71,54 @@ export const BackupsModal: React.FC<{ open: boolean; onClose: () => void }> = ({
   const remove = useTemplateStore((state) => state.remove);
   const { showToast, openConfirm } = useGlobalStore();
   const fileInputRef = useRef<HTMLInputElement>(null);
+  const trackedListGeneration = useRef(0);
 
   const refreshTracked = async (isCurrent: () => boolean = () => true) => {
-    if (isCurrent()) setLoadingTracked(true);
+    const generation = ++trackedListGeneration.current;
+    if (isCurrent()) {
+      setLoadingTracked(true);
+      setLoadingMoreTracked(false);
+    }
     try {
       const response = await api.tracking.list();
-      if (isCurrent()) setTrackedList(response.messages ?? []);
+      if (isCurrent() && generation === trackedListGeneration.current) {
+        setTrackedList(response.messages ?? []);
+        setTrackedNextCursor(response.nextCursor);
+        setTrackedHasMore(response.hasMore);
+      }
     } catch (error: any) {
-      if (isCurrent()) {
+      if (isCurrent() && generation === trackedListGeneration.current) {
         showToast(error?.message || "Failed to load tracked messages", "error");
         setTrackedList([]);
+        setTrackedNextCursor(null);
+        setTrackedHasMore(false);
       }
     } finally {
-      if (isCurrent()) setLoadingTracked(false);
+      if (isCurrent() && generation === trackedListGeneration.current) setLoadingTracked(false);
+    }
+  };
+
+  const loadMoreTracked = async () => {
+    const cursor = trackedNextCursor;
+    if (cursor === null || !trackedHasMore || loadingMoreTracked) return;
+
+    const generation = trackedListGeneration.current;
+    setLoadingMoreTracked(true);
+    try {
+      const response = await api.tracking.list(cursor);
+      if (generation !== trackedListGeneration.current) return;
+      setTrackedList((current) => {
+        const existingIds = new Set(current.map((item) => item.id));
+        return [...current, ...response.messages.filter((item) => !existingIds.has(item.id))];
+      });
+      setTrackedNextCursor(response.nextCursor);
+      setTrackedHasMore(response.hasMore);
+    } catch (error: any) {
+      if (generation === trackedListGeneration.current) {
+        showToast(error?.message || "Failed to load more tracked messages", "error");
+      }
+    } finally {
+      if (generation === trackedListGeneration.current) setLoadingMoreTracked(false);
     }
   };
 
@@ -213,15 +251,17 @@ export const BackupsModal: React.FC<{ open: boolean; onClose: () => void }> = ({
           isTracked: editTracked,
         });
         await refresh();
-        if (item.trackingRecord) {
+        const trackingRecord = item.trackingRecord ??
+          (item.is_tracked ? (await api.tracking.byTemplate(item.id)).message : null);
+        if (trackingRecord) {
           if (editTracked) {
-            await api.tracking.update(item.trackingRecord.id, {
+            await api.tracking.update(trackingRecord.id, {
               name: editName.trim() || null,
               expiresAt: editExpiresAt,
               track: true,
             });
           } else {
-            await api.tracking.untrack(item.trackingRecord.id);
+            await api.tracking.untrack(trackingRecord.id);
           }
           await refreshTracked();
         }
@@ -391,7 +431,7 @@ export const BackupsModal: React.FC<{ open: boolean; onClose: () => void }> = ({
     }
   };
 
-  const trackedByTemplate = new Map<number, any>(
+  const trackedByTemplate = new Map<number, TrackedMessageSummary>(
     trackedList
       .filter((item) => Number.isFinite(Number(item.templateId)) && Number(item.templateId) > 0)
       .map((item) => [Number(item.templateId), item]),
@@ -483,8 +523,8 @@ export const BackupsModal: React.FC<{ open: boolean; onClose: () => void }> = ({
       <div className="flex flex-wrap items-center justify-between gap-2">
         <div className="flex items-center gap-1 rounded-lg border border-[#272D3A] bg-[#1D2230] p-1 overflow-x-auto no-scrollbar max-w-full">
           {([
-            ["all", `All · ${items.length}`],
-            ["tracked", `Tracked Only · ${items.filter((item) => item.isTracked).length}`],
+            ["all", `All · ${items.length}${trackedHasMore ? "+" : ""}`],
+            ["tracked", `Tracked Only · ${items.filter((item) => item.isTracked).length}${trackedHasMore ? "+" : ""}`],
             ["templates", `Saved Templates · ${templates.length}`],
             ["schedules", "Schedules"],
           ] as const).filter(([value]) => value !== "schedules" || canManageAutomation).map(([value, label]) => (
@@ -642,6 +682,19 @@ export const BackupsModal: React.FC<{ open: boolean; onClose: () => void }> = ({
             </AnimatePresence>
           </article>
         ))}
+        {!loadingTracked && trackedHasMore && (filter === "all" || filter === "tracked") && (
+          <div className="flex justify-center py-2">
+            <Button
+              size="sm"
+              variant="secondary"
+              loading={loadingMoreTracked}
+              disabled={loadingMoreTracked}
+              onClick={() => void loadMoreTracked()}
+            >
+              Load more tracked messages
+            </Button>
+          </div>
+        )}
       </div>
       )}
       <React.Suspense fallback={null}><ScheduledMessageModal open={scheduleModalOpen} onClose={() => { setScheduleModalOpen(false); void refreshSchedules(); }} /></React.Suspense>
