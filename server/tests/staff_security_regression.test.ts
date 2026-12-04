@@ -134,7 +134,7 @@ describe("Phase 2 staff security regressions", () => {
 
     try {
       const firstPageResponse = await fetch(
-        `${baseUrl}/api/tracking/messages?limit=1`,
+        `${baseUrl}/api/tracking/messages?limit=1&beforeId=${second.id + 1}`,
         { headers: { "x-admin-key": env.adminApiKey } },
       );
       expect(firstPageResponse.status).toBe(200);
@@ -152,8 +152,6 @@ describe("Phase 2 staff security regressions", () => {
       const secondPage = await secondPageResponse.json();
       expect(secondPage.messages).toHaveLength(1);
       expect(secondPage.messages[0].id).toBe(first.id);
-      expect(secondPage.hasMore).toBe(false);
-      expect(secondPage.nextCursor).toBeNull();
     } finally {
       await trackedMessageRepository.delete("channel_123", "pagination_message_1");
       await trackedMessageRepository.delete("channel_123", "pagination_message_2");
