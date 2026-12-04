@@ -120,6 +120,29 @@ describe("Phase 2 staff security regressions", () => {
     expect(json.ok).toBe(true);
   });
 
+  it("accepts the bot actor header only with the private admin key", async () => {
+    const denied = await fetch(`${baseUrl}/api/tracking/messages`, {
+      headers: { "x-bot-actor-id": "123456789012345678" },
+    });
+    expect(denied.status).toBe(403);
+
+    const invalid = await fetch(`${baseUrl}/api/tracking/messages`, {
+      headers: {
+        "x-admin-key": env.adminApiKey,
+        "x-bot-actor-id": "not-a-discord-id",
+      },
+    });
+    expect(invalid.status).toBe(400);
+
+    const allowed = await fetch(`${baseUrl}/api/tracking/messages`, {
+      headers: {
+        "x-admin-key": env.adminApiKey,
+        "x-bot-actor-id": "123456789012345678",
+      },
+    });
+    expect(allowed.status).toBe(200);
+  });
+
   it("paginates tracked-message results with a stable ID cursor", async () => {
     const first = await trackedMessageRepository.upsert({
       channel_id: "channel_123",
