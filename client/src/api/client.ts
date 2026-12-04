@@ -384,10 +384,13 @@ export const api = {
     sync: () =>
       request<{
         ok: boolean;
-        total: number;
-        updated: number;
-        removed: number;
-        errors: number;
+        result: {
+          checked: number;
+          updated: number;
+          removed: number;
+          errors: number;
+          hasMore: boolean;
+        };
       }>("/api/tracking/sync", {
         method: "POST",
       }),
