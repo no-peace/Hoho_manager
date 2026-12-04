@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useRef, useMemo } from "react";
+import React, { useState, useEffect, useRef, useMemo, useId } from "react";
 import { createPortal } from "react-dom";
 import { useDiscordCacheStore } from "../../store/discordCacheStore";
 import api from "../../api/client";
@@ -48,7 +48,10 @@ export const SearchableDiscordSelect: React.FC<Props> = ({
   const [memberResults, setMemberResults] = useState<SelectOption[]>([]);
   const [isLoadingGuilds, setIsLoadingGuilds] = useState(false);
   const [dropdownRect, setDropdownRect] = useState<DOMRect | null>(null);
+  const [activeOptionIndex, setActiveOptionIndex] = useState(-1);
+  const listboxId = useId();
   const containerRef = useRef<HTMLDivElement>(null);
+  const triggerRef = useRef<HTMLButtonElement>(null);
   const updateRect = () => {
     if (containerRef.current) {
       setDropdownRect(containerRef.current.getBoundingClientRect());
@@ -79,7 +82,12 @@ export const SearchableDiscordSelect: React.FC<Props> = ({
       const target = e.target as Node;
       if (containerRef.current && !containerRef.current.contains(target) && portalRef.current && !portalRef.current.contains(target)) setOpen(false);
     };
-    const handleKeyDown = (e: KeyboardEvent) => { if (e.key === "Escape") setOpen(false); };
+    const handleKeyDown = (e: KeyboardEvent) => {
+      if (e.key === "Escape") {
+        setOpen(false);
+        triggerRef.current?.focus();
+      }
+    };
     document.addEventListener("mousedown", handleClickOutside);
     document.addEventListener("keydown", handleKeyDown);
     return () => {
@@ -167,6 +175,18 @@ export const SearchableDiscordSelect: React.FC<Props> = ({
   );
 
   const isSnowflake = /^\d{17,20}$/.test(search.trim());
+  const safeActiveOptionIndex = Math.min(
+    activeOptionIndex,
+    Math.max(0, filteredOptions.length - 1),
+  );
+  const activeOption = filteredOptions[safeActiveOptionIndex];
+
+  useEffect(() => {
+    if (!open || !activeOption || typeof document === "undefined") return;
+    document
+      .getElementById(`${listboxId}-option-${activeOption.id}`)
+      ?.scrollIntoView?.({ block: "nearest" });
+  }, [activeOption, listboxId, open]);
 
   const toggleSelection = (id: string, opt?: SelectOption) => {
     if (multiple) {
@@ -181,6 +201,7 @@ export const SearchableDiscordSelect: React.FC<Props> = ({
       onChange(id);
       if (opt && onSelectOption) onSelectOption(opt);
       setOpen(false);
+      triggerRef.current?.focus();
     }
   };
 
@@ -235,24 +256,21 @@ export const SearchableDiscordSelect: React.FC<Props> = ({
         </div>
       )}
 
-      <div
-        className="w-full min-w-0 bg-[#1D2230] border border-[#272D3A] rounded px-3 py-1.5 text-xs text-[#F1F3F9] cursor-pointer flex justify-between items-center focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#818CF8]"
-        onClick={() => setOpen(!open)}
-        tabIndex={0}
-        role="combobox"
+      <button
+        ref={triggerRef}
+        type="button"
+        className="w-full min-w-0 bg-[#1D2230] border border-[#272D3A] rounded px-3 py-1.5 text-xs text-[#F1F3F9] cursor-pointer flex justify-between items-center text-left focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#818CF8]"
+        onClick={() => {
+          setOpen((current) => !current);
+          setActiveOptionIndex(-1);
+        }}
         aria-label={placeholder || `Select ${type}`}
         aria-expanded={open}
         aria-haspopup="listbox"
-        onKeyDown={(e) => {
-          if (e.key === "Enter" || e.key === " ") {
-            e.preventDefault();
-            setOpen(!open);
-          }
-        }}
       >
         <span className="truncate min-w-0 flex-1 text-[#dbdee1]">{displayValue}</span>
         <span className="text-[10px] text-[#A1A8B8] shrink-0 ml-2">▼</span>
-      </div>
+      </button>
 
       {open && dropdownRect && createPortal(
         (() => {
@@ -277,7 +295,14 @@ export const SearchableDiscordSelect: React.FC<Props> = ({
           return (
             <>
               {isMobile && (
-                <div className="fixed inset-0 z-[9998] bg-black/50" onClick={() => setOpen(false)} aria-hidden="true" />
+                <div
+                  className="fixed inset-0 z-[9998] bg-black/50"
+                  onClick={() => {
+                    setOpen(false);
+                    triggerRef.current?.focus();
+                  }}
+                  aria-hidden="true"
+                />
               )}
               <div
                 ref={portalRef}
@@ -294,15 +319,45 @@ export const SearchableDiscordSelect: React.FC<Props> = ({
               <div className="p-2 shrink-0 bg-[#10131A] border-b border-[#272D3A]">
                 <input
                   type="text"
+                  role="combobox"
                   aria-label={type === "member" ? "Search username or enter 17-20 digit ID" : `Search ${type} options`}
+                  aria-autocomplete="list"
+                  aria-haspopup="listbox"
+                  aria-expanded={open}
+                  aria-controls={filteredOptions.length > 0 ? listboxId : undefined}
+                  aria-activedescendant={activeOption ? `${listboxId}-option-${activeOption.id}` : undefined}
                   className="w-full bg-[#1D2230] text-[#F1F3F9] text-xs px-2 py-1.5 rounded outline-none border border-[#272D3A] focus:border-[#818CF8]"
                   placeholder={type === "member" ? "Search username or enter 17-20 digit ID..." : "Search..."}
                   value={search}
                   autoFocus
-                  onChange={(e) => setSearch(e.target.value)}
+                  onChange={(e) => {
+                    setSearch(e.target.value);
+                    setActiveOptionIndex(-1);
+                  }}
                   onKeyDown={(e) => {
-                    if (e.key === "Enter") { e.preventDefault(); handleManualId(); }
-                    if (e.key === "Escape") setOpen(false);
+                    if (e.key === "ArrowDown") {
+                      e.preventDefault();
+                      setActiveOptionIndex((current) =>
+                        Math.min(Math.max(current, -1) + 1, Math.max(0, filteredOptions.length - 1)),
+                      );
+                    } else if (e.key === "ArrowUp") {
+                      e.preventDefault();
+                      setActiveOptionIndex((current) => {
+                        const lastIndex = Math.max(0, filteredOptions.length - 1);
+                        const normalized = Math.min(current, lastIndex);
+                        return normalized < 0 ? lastIndex : Math.max(0, normalized - 1);
+                      });
+                    } else if (e.key === "Enter") {
+                      e.preventDefault();
+                      if (isSnowflake) {
+                        handleManualId();
+                      } else if (activeOption) {
+                        toggleSelection(activeOption.id, activeOption);
+                      }
+                    } else if (e.key === "Escape") {
+                      setOpen(false);
+                      triggerRef.current?.focus();
+                    }
                   }}
                 />
               </div>
@@ -315,30 +370,37 @@ export const SearchableDiscordSelect: React.FC<Props> = ({
 
               <div className="overflow-y-auto flex-1 p-1">
                 {isSnowflake && (
-                  <div
-                    className="px-2 py-1.5 text-xs text-[#818CF8] hover:bg-[#252B3A] cursor-pointer rounded font-medium flex items-center justify-between border-b border-[#252B3A]/50 mb-1"
+                  <button
+                    type="button"
+                    className="w-full px-2 py-1.5 text-xs text-[#818CF8] hover:bg-[#252B3A] cursor-pointer rounded font-medium flex items-center justify-between border-b border-[#252B3A]/50 mb-1 text-left focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#818CF8]"
                     onClick={handleManualId}
                   >
                     <span>Use ID: {search.trim()}</span>
                     <span className="text-[10px] text-[#A1A8B8] bg-[#1D2230] px-1 rounded">Press Enter</span>
-                  </div>
+                  </button>
                 )}
 
                 {filteredOptions.length === 0 && !isSnowflake ? (
-                  <div className="px-2 py-3 text-xs text-[#A1A8B8] text-center italic">
+                  <div className="px-2 py-3 text-xs text-[#A1A8B8] text-center italic" role="status">
                     {type === "member" && search.length < 2 && guildId
                       ? "Type at least 2 characters to search..."
                       : "No options found"}
                   </div>
-                ) : (
-                  filteredOptions.map((opt) => {
+                ) : filteredOptions.length > 0 ? (
+                  <div id={listboxId} role="listbox" aria-multiselectable={multiple || undefined}>
+                    {filteredOptions.map((opt, index) => {
                     const isSelected = valArr.includes(opt.id);
+                    const isActive = index === safeActiveOptionIndex;
                     return (
                       <div
                         key={opt.id}
+                        id={`${listboxId}-option-${opt.id}`}
+                        role="option"
+                        aria-selected={isSelected}
                         className={`px-2 py-1.5 text-xs rounded cursor-pointer flex items-center justify-between gap-2 min-w-0 ${
                           isSelected ? "bg-[#818CF8]/15 text-[#F1F3F9] border border-[#818CF8]/25" : "text-[#F1F3F9] hover:bg-[#252B3A]"
-                        }`}
+                        } ${isActive ? "ring-1 ring-[#818CF8]/50" : ""}`}
+                        onMouseMove={() => setActiveOptionIndex(index)}
                         onClick={() => toggleSelection(opt.id, opt)}
                         title={opt.name}
                       >
@@ -361,7 +423,8 @@ export const SearchableDiscordSelect: React.FC<Props> = ({
                         {isSelected && <span className="text-xs font-bold shrink-0 ml-1">✓</span>}
                       </div>
                     );
-                  })
+                    })}
+                  </div>
                 )}
               </div>
             </div>

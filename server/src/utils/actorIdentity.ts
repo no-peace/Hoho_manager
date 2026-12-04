@@ -12,6 +12,17 @@ export const resolveAuthenticatedActorDiscordId = (
   return "";
 };
 
+/** Resolve an actor supplied by a machine caller authenticated with the private admin key. */
+export const resolveMachineActorDiscordId = (
+  value: unknown,
+  adminKeyAuthenticated: boolean,
+): string => {
+  if (!adminKeyAuthenticated || typeof value !== "string" || !DISCORD_USER_ID.test(value)) {
+    return "";
+  }
+  return value;
+};
+
 /** Explicit author identity overrides are unsupported; actor identity comes from the session. */
 export const assertNoAuthorUserIdOverride = (value: unknown): void => {
   if (value !== undefined && value !== null) {

@@ -4,6 +4,11 @@ import { logger } from "../utils/logger.js";
 
 const log = logger.child("maintenance");
 
+const MAX_MAINTENANCE_BATCH_SIZE = 500;
+const MAX_BATCHES_PER_MAINTENANCE_CATEGORY = 1;
+const normalizeBatchSize = (batchSize: number): number =>
+  Math.min(MAX_MAINTENANCE_BATCH_SIZE, Math.max(1, Math.floor(batchSize)));
+
 export interface MaintenanceConfig {
   actionLogRetentionDays?: number; // default: 30
   auditLogRetentionDays?: number; // default: 90
@@ -25,8 +30,9 @@ export interface MaintenanceReport {
 
 export const pruneExpiredTemplates = async (batchSize = 500): Promise<number> => {
   const now = new Date().toISOString();
+  batchSize = normalizeBatchSize(batchSize);
   let total = 0;
-  while (true) {
+  for (let batch = 0; batch < MAX_BATCHES_PER_MAINTENANCE_CATEGORY; batch += 1) {
     const { changes } = await db.run(
       `DELETE FROM templates
        WHERE id IN (
@@ -41,7 +47,6 @@ export const pruneExpiredTemplates = async (batchSize = 500): Promise<number> =>
     );
     total += changes;
     if (changes < batchSize) break;
-    await new Promise((resolve) => setImmediate(resolve));
   }
   return total;
 };
@@ -49,8 +54,9 @@ export const pruneExpiredTemplates = async (batchSize = 500): Promise<number> =>
 export const pruneActionLogs = async (retentionDays = 30, batchSize = 500): Promise<number> => {
   const cutoffDate = new Date(Date.now() - retentionDays * 86_400_000);
   const cutoff = cutoffDate.toISOString().replace("T", " ").slice(0, 19);
+  batchSize = normalizeBatchSize(batchSize);
   let total = 0;
-  while (true) {
+  for (let batch = 0; batch < MAX_BATCHES_PER_MAINTENANCE_CATEGORY; batch += 1) {
     const { changes } = await db.run(
       `DELETE FROM action_logs
        WHERE id IN (
@@ -62,7 +68,6 @@ export const pruneActionLogs = async (retentionDays = 30, batchSize = 500): Prom
     );
     total += changes;
     if (changes < batchSize) break;
-    await new Promise((resolve) => setImmediate(resolve));
   }
   return total;
 };
@@ -78,8 +83,9 @@ export const pruneOrphanedAdHocActions = async (
 ): Promise<number> => {
   const cutoffDate = new Date(Date.now() - retentionDays * 86_400_000);
   const cutoff = cutoffDate.toISOString().replace("T", " ").slice(0, 19);
+  batchSize = normalizeBatchSize(batchSize);
   let total = 0;
-  while (true) {
+  for (let batch = 0; batch < MAX_BATCHES_PER_MAINTENANCE_CATEGORY; batch += 1) {
     const { changes } = await db.run(
       `DELETE FROM action_definitions
        WHERE id IN (
@@ -92,15 +98,15 @@ export const pruneOrphanedAdHocActions = async (
     );
     total += changes;
     if (changes < batchSize) break;
-    await new Promise((resolve) => setImmediate(resolve));
   }
   return total;
 };
 
 export const pruneExpiredFlowStates = async (batchSize = 500): Promise<number> => {
   const now = new Date().toISOString();
+  batchSize = normalizeBatchSize(batchSize);
   let total = 0;
-  while (true) {
+  for (let batch = 0; batch < MAX_BATCHES_PER_MAINTENANCE_CATEGORY; batch += 1) {
     const { changes } = await db.run(
       `DELETE FROM flow_states
        WHERE token IN (
@@ -112,15 +118,15 @@ export const pruneExpiredFlowStates = async (batchSize = 500): Promise<number> =
     );
     total += changes;
     if (changes < batchSize) break;
-    await new Promise((resolve) => setImmediate(resolve));
   }
   return total;
 };
 
 export const pruneExpiredSessions = async (batchSize = 500): Promise<number> => {
   const now = Date.now();
+  batchSize = normalizeBatchSize(batchSize);
   let total = 0;
-  while (true) {
+  for (let batch = 0; batch < MAX_BATCHES_PER_MAINTENANCE_CATEGORY; batch += 1) {
     const { changes } = await db.run(
       `DELETE FROM active_sessions
        WHERE id IN (
@@ -132,15 +138,15 @@ export const pruneExpiredSessions = async (batchSize = 500): Promise<number> => 
     );
     total += changes;
     if (changes < batchSize) break;
-    await new Promise((resolve) => setImmediate(resolve));
   }
   return total;
 };
 
 export const pruneExpiredReceipts = async (batchSize = 500): Promise<number> => {
   const now = new Date().toISOString();
+  batchSize = normalizeBatchSize(batchSize);
   let total = 0;
-  while (true) {
+  for (let batch = 0; batch < MAX_BATCHES_PER_MAINTENANCE_CATEGORY; batch += 1) {
     const { changes } = await db.run(
       `DELETE FROM interaction_receipts
        WHERE interaction_id IN (
@@ -152,19 +158,18 @@ export const pruneExpiredReceipts = async (batchSize = 500): Promise<number> => 
     );
     total += changes;
     if (changes < batchSize) break;
-    await new Promise((resolve) => setImmediate(resolve));
   }
   return total;
 };
 
-export const runDatabaseMaintenance = async (
+const performDatabaseMaintenance = async (
   config: MaintenanceConfig = {},
 ): Promise<MaintenanceReport> => {
   const start = Date.now();
   const actionLogDays = config.actionLogRetentionDays ?? 30;
   const auditLogDays = config.auditLogRetentionDays ?? 90;
   const adhocActionDays = config.adhocActionRetentionDays ?? 30;
-  const batchSize = config.batchSize ?? 500;
+  const batchSize = normalizeBatchSize(config.batchSize ?? 500);
 
   log.info(
     `Starting database maintenance sweep (auditLogs=${auditLogDays}d, actionLogs=${actionLogDays}d, adhocActions=${adhocActionDays}d, batchSize=${batchSize})`,
@@ -237,4 +242,20 @@ export const runDatabaseMaintenance = async (
   );
 
   return report;
+};
+
+
+let maintenanceInFlight: Promise<MaintenanceReport> | null = null;
+
+export const runDatabaseMaintenance = (
+  config: MaintenanceConfig = {},
+): Promise<MaintenanceReport> => {
+  if (maintenanceInFlight) return maintenanceInFlight;
+
+  const run = performDatabaseMaintenance(config);
+  const shared = run.finally(() => {
+    if (maintenanceInFlight === shared) maintenanceInFlight = null;
+  });
+  maintenanceInFlight = shared;
+  return shared;
 };

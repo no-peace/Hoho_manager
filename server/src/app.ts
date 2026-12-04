@@ -149,20 +149,16 @@ export const createApp = (): Express => {
   app.use("/api/interactions/relay", apiLimiter);
   app.use("/api/interactions", interactionsRouter);
 
-  // 3. Body parsers.
-  app.use(
-    express.json({
-      limit: "2mb",
-      verify: (req, _res, buf) => {
-        (req as any).rawBody = buf;
-      },
-    }),
-  );
-  app.use(express.urlencoded({ extended: false, limit: "256kb" }));
-
-  // 4. Rate limit the rest of the API.
+  // 3. Rate limit API requests before buffering/parsing their bodies.
+  // The Discord interaction router above keeps its dedicated delivery and
+  // relay limits, so its acknowledgement path remains unchanged.
   app.use("/api", apiLimiter);
   app.use("/api/auth", authLimiter);
+
+  // 4. Parse only requests that passed the API rate limiter. The signed
+  // interaction endpoint above owns its raw-body parser and signature check.
+  app.use(express.json({ limit: "2mb" }));
+  app.use(express.urlencoded({ extended: false, limit: "256kb" }));
 
   // 5. Routes.
   app.use("/api/health", healthRouter);

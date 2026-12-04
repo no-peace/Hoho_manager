@@ -372,6 +372,7 @@ describe("bot/commands: Slash Command Suite", () => {
         updated: 8,
         removed: 2,
         errors: 0,
+        hasMore: false,
       });
 
       const command = new SyncCommand(mockContext, {});
@@ -386,11 +387,35 @@ describe("bot/commands: Slash Command Suite", () => {
       expect(interaction.deferReply).toHaveBeenCalledWith({ flags: MessageFlags.Ephemeral });
       expect(interaction.editReply).toHaveBeenCalledWith({
         content: [
-          "🔄 **Tracked Messages Synchronized**",
+          "🔄 **Tracked Message Batch Synchronized**",
           "> • **Checked:** `12` message(s)",
           "> • **Updated:** `8` message(s)",
           "> • **Pruned / Expired:** `2` message(s)",
         ].join("\n"),
+      });
+    });
+
+    it("reports when additional tracked-message batches remain", async () => {
+      const { api: apiClient } = await import("../src/lib/api.js");
+      vi.mocked(apiClient.syncTrackedMessages).mockResolvedValueOnce({
+        checked: 50,
+        updated: 4,
+        removed: 0,
+        errors: 0,
+        hasMore: true,
+      });
+
+      const command = new SyncCommand(mockContext, {});
+      const interaction = {
+        user: { id: "111111111111111111" },
+        deferReply: vi.fn().mockResolvedValue(undefined),
+        editReply: vi.fn().mockResolvedValue(undefined),
+      } as unknown as Parameters<SyncCommand["chatInputRun"]>[0];
+
+      await command.chatInputRun(interaction);
+
+      expect(interaction.editReply).toHaveBeenCalledWith({
+        content: expect.stringContaining("More messages remain. Run /sync again"),
       });
     });
 

@@ -11,7 +11,11 @@ import { useMessageStore } from "../../store/messageStore";
 import { useActionStore } from "../../store/actionStore";
 import { useGlobalStore, getServerNow } from "../../store/globalStore";
 import { downloadJson, getEditorModeForDiscordMessage, parseImportedJson, toQueryData } from "../../utils/exportImport";
-import api, { request } from "../../api/client";
+import api, { request, type TemplateSummary, type TrackedMessageSummary } from "../../api/client";
+
+type TemplateWithTracking = TemplateSummary & {
+  trackingRecord?: TrackedMessageSummary;
+};
 
 const ScheduledMessageModal = React.lazy(() => import("./ScheduledMessageModal").then((module) => ({ default: module.ScheduledMessageModal })));
 
@@ -37,8 +41,13 @@ export const BackupsModal: React.FC<{ open: boolean; onClose: () => void }> = ({
   const [editName, setEditName] = useState("");
   const [editTracked, setEditTracked] = useState(false);
   const [editExpiresAt, setEditExpiresAt] = useState<string | null>(null);
-  const [trackedList, setTrackedList] = useState<any[]>([]);
+  const [editTrackingRecordId, setEditTrackingRecordId] = useState<number | null>(null);
+  const [loadingTemplateTracking, setLoadingTemplateTracking] = useState(false);
+  const [trackedList, setTrackedList] = useState<TrackedMessageSummary[]>([]);
   const [loadingTracked, setLoadingTracked] = useState(false);
+  const [trackedNextCursor, setTrackedNextCursor] = useState<number | null>(null);
+  const [trackedHasMore, setTrackedHasMore] = useState(false);
+  const [loadingMoreTracked, setLoadingMoreTracked] = useState(false);
   const [scheduleRows, setScheduleRows] = useState<Array<{ id: number; channel_id: string; next_run_at: string | null; enabled: number; cron_expr: string | null }>>([]);
   const [loadingSchedules, setLoadingSchedules] = useState(false);
   const [scheduleModalOpen, setScheduleModalOpen] = useState(false);
@@ -68,19 +77,55 @@ export const BackupsModal: React.FC<{ open: boolean; onClose: () => void }> = ({
   const remove = useTemplateStore((state) => state.remove);
   const { showToast, openConfirm } = useGlobalStore();
   const fileInputRef = useRef<HTMLInputElement>(null);
+  const trackedListGeneration = useRef(0);
+  const templateEditGeneration = useRef(0);
 
   const refreshTracked = async (isCurrent: () => boolean = () => true) => {
-    if (isCurrent()) setLoadingTracked(true);
+    const generation = ++trackedListGeneration.current;
+    if (isCurrent()) {
+      setLoadingTracked(true);
+      setLoadingMoreTracked(false);
+    }
     try {
       const response = await api.tracking.list();
-      if (isCurrent()) setTrackedList(response.messages ?? []);
-    } catch (error: any) {
-      if (isCurrent()) {
-        showToast(error?.message || "Failed to load tracked messages", "error");
+      if (isCurrent() && generation === trackedListGeneration.current) {
+        setTrackedList(response.messages ?? []);
+        setTrackedNextCursor(response.nextCursor);
+        setTrackedHasMore(response.hasMore);
+      }
+    } catch (error: unknown) {
+      if (isCurrent() && generation === trackedListGeneration.current) {
+        showToast(error instanceof Error ? error.message : "Failed to load tracked messages", "error");
         setTrackedList([]);
+        setTrackedNextCursor(null);
+        setTrackedHasMore(false);
       }
     } finally {
-      if (isCurrent()) setLoadingTracked(false);
+      if (isCurrent() && generation === trackedListGeneration.current) setLoadingTracked(false);
+    }
+  };
+
+  const loadMoreTracked = async () => {
+    const cursor = trackedNextCursor;
+    if (cursor === null || !trackedHasMore || loadingMoreTracked) return;
+
+    const generation = trackedListGeneration.current;
+    setLoadingMoreTracked(true);
+    try {
+      const response = await api.tracking.list(cursor);
+      if (generation !== trackedListGeneration.current) return;
+      setTrackedList((current) => {
+        const existingIds = new Set(current.map((item) => item.id));
+        return [...current, ...response.messages.filter((item) => !existingIds.has(item.id))];
+      });
+      setTrackedNextCursor(response.nextCursor);
+      setTrackedHasMore(response.hasMore);
+    } catch (error: unknown) {
+      if (generation === trackedListGeneration.current) {
+        showToast(error instanceof Error ? error.message : "Failed to load more tracked messages", "error");
+      }
+    } finally {
+      if (generation === trackedListGeneration.current) setLoadingMoreTracked(false);
     }
   };
 
@@ -184,21 +229,57 @@ export const BackupsModal: React.FC<{ open: boolean; onClose: () => void }> = ({
     }
   };
 
-  const beginEditTemplate = (item: any) => {
+  const beginEditTemplate = async (item: TemplateWithTracking) => {
+    const generation = ++templateEditGeneration.current;
     setEditingKey(`template-${item.id}`);
     setEditName(item.name);
     setEditTracked(Boolean(item.is_tracked || item.trackingRecord));
-    setEditExpiresAt(item.expires_at ? new Date(item.expires_at).toISOString() : null);
+    setEditTrackingRecordId(item.trackingRecord?.id ?? null);
+    setEditExpiresAt(
+      item.trackingRecord?.expiresAt
+        ? new Date(item.trackingRecord.expiresAt).toISOString()
+        : item.expires_at
+          ? new Date(item.expires_at).toISOString()
+          : null,
+    );
+
+    if (!item.trackingRecord) {
+      setLoadingTemplateTracking(true);
+      try {
+        const { message } = await api.tracking.byTemplate(item.id);
+        if (generation !== templateEditGeneration.current) return;
+        if (message) {
+          setEditTrackingRecordId(message.id);
+          setEditTracked(true);
+          setEditExpiresAt(message.expiresAt ? new Date(message.expiresAt).toISOString() : null);
+        }
+      } catch (error: unknown) {
+        if (generation === templateEditGeneration.current) {
+          const message = error instanceof Error ? error.message : "Unknown error";
+          showToast(`Could not load linked tracking details: ${message}`, "error");
+        }
+      } finally {
+        if (generation === templateEditGeneration.current) setLoadingTemplateTracking(false);
+      }
+    } else {
+      setLoadingTemplateTracking(false);
+    }
   };
 
-  const beginEditTracked = (item: any) => {
+  const beginEditTracked = (item: TrackedMessageSummary) => {
+    templateEditGeneration.current += 1;
+    setLoadingTemplateTracking(false);
+    setEditTrackingRecordId(null);
     setEditingKey(`tracked-${item.id}`);
     setEditName(item.name || `Message ${item.messageId}`);
     setEditTracked(true);
     setEditExpiresAt(item.expiresAt ? new Date(item.expiresAt).toISOString() : null);
   };
 
-  const saveItemEdit = async (item: any, kind: "template" | "tracked") => {
+  const saveItemEdit = async (
+    item: TemplateWithTracking | TrackedMessageSummary,
+    kind: "template" | "tracked",
+  ) => {
     try {
       if (editExpiresAt) {
         const expiry = new Date(editExpiresAt);
@@ -207,25 +288,29 @@ export const BackupsModal: React.FC<{ open: boolean; onClose: () => void }> = ({
         }
       }
       if (kind === "template") {
+        if (!("user_id" in item)) throw new Error("Template record is invalid.");
         await api.templates.update(item.id, {
           name: editName.trim() || "Untitled Backup",
           expiresAt: editExpiresAt,
           isTracked: editTracked,
         });
         await refresh();
-        if (item.trackingRecord) {
+        const trackingRecordId =
+          ("trackingRecord" in item ? item.trackingRecord?.id : undefined) ?? editTrackingRecordId;
+        if (trackingRecordId !== null) {
           if (editTracked) {
-            await api.tracking.update(item.trackingRecord.id, {
+            await api.tracking.update(trackingRecordId, {
               name: editName.trim() || null,
               expiresAt: editExpiresAt,
               track: true,
             });
           } else {
-            await api.tracking.untrack(item.trackingRecord.id);
+            await api.tracking.untrack(trackingRecordId);
           }
           await refreshTracked();
         }
       } else {
+        if (!("channelId" in item)) throw new Error("Tracked message record is invalid.");
         await api.tracking.update(item.id, {
           name: editName.trim() || null,
           expiresAt: editExpiresAt,
@@ -234,9 +319,12 @@ export const BackupsModal: React.FC<{ open: boolean; onClose: () => void }> = ({
         await refreshTracked();
       }
       setEditingKey(null);
+      setEditTrackingRecordId(null);
+      templateEditGeneration.current += 1;
+      setLoadingTemplateTracking(false);
       showToast("Backup settings updated", "success");
-    } catch (error: any) {
-      showToast(error?.message || "Failed to update backup", "error");
+    } catch (error: unknown) {
+      showToast(error instanceof Error ? error.message : "Failed to update backup", "error");
     }
   };
 
@@ -391,11 +479,13 @@ export const BackupsModal: React.FC<{ open: boolean; onClose: () => void }> = ({
     }
   };
 
-  const trackedByTemplate = new Map<number, any>(
-    trackedList
-      .filter((item) => Number.isFinite(Number(item.templateId)) && Number(item.templateId) > 0)
-      .map((item) => [Number(item.templateId), item]),
-  );
+  const trackedByTemplate = new Map<number, TrackedMessageSummary>();
+  for (const item of trackedList) {
+    const templateId = Number(item.templateId);
+    if (Number.isSafeInteger(templateId) && templateId > 0 && !trackedByTemplate.has(templateId)) {
+      trackedByTemplate.set(templateId, item);
+    }
+  }
   const items = [
     ...templates.map((item) => {
       const linkedTracking = trackedByTemplate.get(item.id);
@@ -483,8 +573,8 @@ export const BackupsModal: React.FC<{ open: boolean; onClose: () => void }> = ({
       <div className="flex flex-wrap items-center justify-between gap-2">
         <div className="flex items-center gap-1 rounded-lg border border-[#272D3A] bg-[#1D2230] p-1 overflow-x-auto no-scrollbar max-w-full">
           {([
-            ["all", `All · ${items.length}`],
-            ["tracked", `Tracked Only · ${items.filter((item) => item.isTracked).length}`],
+            ["all", `All · ${items.length}${trackedHasMore ? "+" : ""}`],
+            ["tracked", `Tracked Only · ${items.filter((item) => item.isTracked).length}${trackedHasMore ? "+" : ""}`],
             ["templates", `Saved Templates · ${templates.length}`],
             ["schedules", "Schedules"],
           ] as const).filter(([value]) => value !== "schedules" || canManageAutomation).map(([value, label]) => (
@@ -634,14 +724,45 @@ export const BackupsModal: React.FC<{ open: boolean; onClose: () => void }> = ({
                     />
                   </div>
                   <div className="flex justify-end gap-2">
-                    <Button size="sm" variant="ghost" onClick={() => setEditingKey(null)}>Cancel</Button>
-                    <Button size="sm" variant="primary" onClick={() => void saveItemEdit(item.source, item.kind)}>Save Changes</Button>
+                    <Button
+                      size="sm"
+                      variant="ghost"
+                      onClick={() => {
+                        setEditingKey(null);
+                        setEditTrackingRecordId(null);
+                        templateEditGeneration.current += 1;
+                        setLoadingTemplateTracking(false);
+                      }}
+                    >
+                      Cancel
+                    </Button>
+                    <Button
+                      size="sm"
+                      variant="primary"
+                      disabled={item.kind === "template" && loadingTemplateTracking}
+                      onClick={() => void saveItemEdit(item.source, item.kind)}
+                    >
+                      Save Changes
+                    </Button>
                   </div>
                 </motion.div>
               )}
             </AnimatePresence>
           </article>
         ))}
+        {!loadingTracked && trackedHasMore && (filter === "all" || filter === "tracked") && (
+          <div className="flex justify-center py-2">
+            <Button
+              size="sm"
+              variant="secondary"
+              loading={loadingMoreTracked}
+              disabled={loadingMoreTracked}
+              onClick={() => void loadMoreTracked()}
+            >
+              Load more tracked messages
+            </Button>
+          </div>
+        )}
       </div>
       )}
       <React.Suspense fallback={null}><ScheduledMessageModal open={scheduleModalOpen} onClose={() => { setScheduleModalOpen(false); void refreshSchedules(); }} /></React.Suspense>

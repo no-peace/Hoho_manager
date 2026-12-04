@@ -8,6 +8,7 @@ import { ApiError, asyncHandler } from "../utils/errors.js";
 import { logger } from "../utils/logger.js";
 import { getSessionUserFromRequest } from "../utils/session.js";
 import { parseAllowedIds } from "../utils/requestParsing.js";
+import { resolveMachineActorDiscordId } from "../utils/actorIdentity.js";
 
 const log = logger.child("staffPermissions");
 
@@ -88,9 +89,20 @@ export const requireStaffPermission = (
       return next(ApiError.forbidden("Provided x-staff-id does not match authenticated user session"));
     }
 
-    // 2. Machine-to-machine Admin Key fast-path
-    if (isAdmin(req)) {
-      req.staffContext = { isAdmin: true, staffId: null };
+    // 2. Machine-to-machine Admin Key fast-path. The optional actor header is
+    // accepted only with the private admin key and is used by the allow-listed
+    // Discord gateway worker for message attribution.
+    const adminKeyAuthenticated = isAdmin(req);
+    const botActorHeader = req.get("x-bot-actor-id");
+    if (botActorHeader && !adminKeyAuthenticated) {
+      return next(ApiError.forbidden("x-bot-actor-id requires machine authentication"));
+    }
+    if (adminKeyAuthenticated) {
+      const machineActorId = resolveMachineActorDiscordId(botActorHeader, true);
+      if (botActorHeader && !machineActorId) {
+        return next(ApiError.badRequest("x-bot-actor-id must be a valid Discord user ID"));
+      }
+      req.staffContext = { isAdmin: true, staffId: machineActorId || null };
       return next();
     }
 

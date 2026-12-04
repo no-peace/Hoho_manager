@@ -3,6 +3,7 @@ import { ApiError } from "../src/utils/errors.js";
 import {
   assertNoAuthorUserIdOverride,
   resolveAuthenticatedActorDiscordId,
+  resolveMachineActorDiscordId,
 } from "../src/utils/actorIdentity.js";
 
 describe("authenticated actor identity", () => {
@@ -18,6 +19,14 @@ describe("authenticated actor identity", () => {
 
   it("does not invent an actor for machine admin-key requests", () => {
     expect(resolveAuthenticatedActorDiscordId(null, undefined)).toBe("");
+  });
+
+  it("accepts machine actor IDs only when the private admin key is authenticated", () => {
+    expect(resolveMachineActorDiscordId("123456789012345678", true))
+      .toBe("123456789012345678");
+    expect(resolveMachineActorDiscordId("123456789012345678", false)).toBe("");
+    expect(resolveMachineActorDiscordId("not-a-discord-id", true)).toBe("");
+    expect(resolveMachineActorDiscordId(null, true)).toBe("");
   });
 
   it("rejects caller-supplied author identity overrides", () => {

@@ -132,7 +132,10 @@ router.post(
       staffCtx?.staffId,
       staffCtx?.isAdmin ? undefined : dbUser?.discord_id,
     );
-    const senderName = dbUser?.username ?? staffCtx?.record?.discord_username ?? "";
+    const senderName =
+      dbUser?.discord_id && dbUser.discord_id === staffCtx?.staffId
+        ? dbUser.username ?? ""
+        : staffCtx?.record?.discord_username ?? "";
     const rawTemplateId = body.templateId;
     let trackingTemplateId: number | null = null;
     if (rawTemplateId !== undefined && rawTemplateId !== null && rawTemplateId !== "") {
@@ -490,7 +493,7 @@ weaoInterpolated = interpolateObject(weaoInterpolated, sendVars);
         log.warn("Failed to auto-track message:", trackErr);
       }
     };
-    
+
     const urlFiles = await fetchUrlAttachments(body.attachments);
     if (uploadedFiles.length + urlFiles.length > 10) {
       throw ApiError.badRequest("Too many attachments: maximum 10 allowed per message");
