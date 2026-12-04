@@ -387,7 +387,7 @@ describe("bot/commands: Slash Command Suite", () => {
       expect(interaction.deferReply).toHaveBeenCalledWith({ flags: MessageFlags.Ephemeral });
       expect(interaction.editReply).toHaveBeenCalledWith({
         content: [
-          "🔄 **Tracked Messages Synchronized**",
+          "🔄 **Tracked Message Batch Synchronized**",
           "> • **Checked:** `12` message(s)",
           "> • **Updated:** `8` message(s)",
           "> • **Pruned / Expired:** `2` message(s)",
