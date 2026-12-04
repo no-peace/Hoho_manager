@@ -120,7 +120,7 @@ describe("message tracker performance safeguards", () => {
       last_payload_hash: hash,
       expires_at: null,
     }));
-    mocks.listBatch.mockResolvedValueOnce(records).mockResolvedValueOnce([]);
+    mocks.listBatch.mockResolvedValueOnce(records).mockResolvedValueOnce([records[50]!]);
 
     const firstResult = await syncTrackedMessages();
     expect(firstResult).toEqual({
@@ -134,7 +134,7 @@ describe("message tracker performance safeguards", () => {
 
     const secondResult = await syncTrackedMessages();
     expect(secondResult).toEqual({
-      checked: 0,
+      checked: 1,
       updated: 0,
       removed: 0,
       errors: 0,
