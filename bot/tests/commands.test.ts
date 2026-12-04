@@ -406,11 +406,11 @@ describe("bot/commands: Slash Command Suite", () => {
       });
 
       const command = new SyncCommand(mockContext, {});
-      const interaction: any = {
+      const interaction = {
         user: { id: "111111111111111111" },
         deferReply: vi.fn().mockResolvedValue(undefined),
         editReply: vi.fn().mockResolvedValue(undefined),
-      };
+      } as unknown as Parameters<SyncCommand["chatInputRun"]>[0];
 
       await command.chatInputRun(interaction);
 
