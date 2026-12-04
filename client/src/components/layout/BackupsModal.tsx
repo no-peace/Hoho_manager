@@ -93,9 +93,9 @@ export const BackupsModal: React.FC<{ open: boolean; onClose: () => void }> = ({
         setTrackedNextCursor(response.nextCursor);
         setTrackedHasMore(response.hasMore);
       }
-    } catch (error: any) {
+    } catch (error: unknown) {
       if (isCurrent() && generation === trackedListGeneration.current) {
-        showToast(error?.message || "Failed to load tracked messages", "error");
+        showToast(error instanceof Error ? error.message : "Failed to load tracked messages", "error");
         setTrackedList([]);
         setTrackedNextCursor(null);
         setTrackedHasMore(false);
@@ -120,9 +120,9 @@ export const BackupsModal: React.FC<{ open: boolean; onClose: () => void }> = ({
       });
       setTrackedNextCursor(response.nextCursor);
       setTrackedHasMore(response.hasMore);
-    } catch (error: any) {
+    } catch (error: unknown) {
       if (generation === trackedListGeneration.current) {
-        showToast(error?.message || "Failed to load more tracked messages", "error");
+        showToast(error instanceof Error ? error.message : "Failed to load more tracked messages", "error");
       }
     } finally {
       if (generation === trackedListGeneration.current) setLoadingMoreTracked(false);
