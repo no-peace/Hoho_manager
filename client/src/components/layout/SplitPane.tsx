@@ -69,13 +69,20 @@ export const SplitPane = ({
   }, []);
 
   useEffect(() => {
+    const stopOnVisibilityChange = () => {
+      if (document.visibilityState !== "visible") stopDragging();
+    };
     window.addEventListener("pointermove", onPointerMove);
     window.addEventListener("pointerup", stopDragging);
     window.addEventListener("pointercancel", stopDragging);
+    window.addEventListener("blur", stopDragging);
+    document.addEventListener("visibilitychange", stopOnVisibilityChange);
     return () => {
       window.removeEventListener("pointermove", onPointerMove);
       window.removeEventListener("pointerup", stopDragging);
       window.removeEventListener("pointercancel", stopDragging);
+      window.removeEventListener("blur", stopDragging);
+      document.removeEventListener("visibilitychange", stopOnVisibilityChange);
       if (draggingRef.current) {
         draggingRef.current = false;
         document.body.style.cursor = "";
@@ -170,13 +177,36 @@ export const SplitPane = ({
         aria-valuemax={Math.round(maxRatio * 100)}
         aria-label="Resize editor and preview (double-click to reset)"
         tabIndex={0}
-        onPointerDown={startDragging}
+        onPointerDown={(event) => {
+          if (event.button !== 0 || !event.isPrimary) return;
+          event.preventDefault();
+          startDragging();
+        }}
         onDoubleClick={() => setRatio(initialRatio)}
         onKeyDown={(event) => {
-          if (event.key === "ArrowLeft") setRatio((r) => Math.max(minRatio, r - 0.02));
-          if (event.key === "ArrowRight") setRatio((r) => Math.min(maxRatio, r + 0.02));
+          switch (event.key) {
+            case "ArrowLeft":
+              event.preventDefault();
+              setRatio((r) => Math.max(minRatio, r - 0.02));
+              break;
+            case "ArrowRight":
+              event.preventDefault();
+              setRatio((r) => Math.min(maxRatio, r + 0.02));
+              break;
+            case "Home":
+              event.preventDefault();
+              setRatio(minRatio);
+              break;
+            case "End":
+              event.preventDefault();
+              setRatio(maxRatio);
+              break;
+            default:
+              break;
+          }
         }}
-        className={`group relative w-1.5 shrink-0 cursor-col-resize transition-colors flex items-center justify-center focus-visible:outline-none focus-visible:bg-[#818CF8]/60 ${isDragging ? "bg-[#818CF8]" : "bg-[#202531] hover:bg-[#818CF8]/60"}`}
+        aria-valuetext={`${Math.round(ratio * 100)}% editor, ${100 - Math.round(ratio * 100)}% preview`}
+        className={`group relative w-1.5 shrink-0 cursor-col-resize touch-none select-none transition-colors flex items-center justify-center focus-visible:outline-none focus-visible:bg-[#818CF8]/60 ${isDragging ? "bg-[#818CF8]" : "bg-[#202531] hover:bg-[#818CF8]/60"}`}
       >
         <div className={`w-0.5 h-8 rounded-full transition-[transform,background-color,box-shadow] duration-150 ${isDragging ? "scale-y-150 bg-[#F1F3F9]" : "bg-[#343C4E] group-hover:scale-y-125 group-hover:bg-[#F1F3F9]"}`} />
         {isDragging && (
