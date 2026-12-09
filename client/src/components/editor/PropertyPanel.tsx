@@ -49,6 +49,8 @@ export const PropertyPanel = ({
   useEffect(() => {
     setActiveTab("properties");
     if (!selection || selection.kind !== "component") return;
+    // Avoid opening the virtual keyboard when a preview tap opens the mobile inspector.
+    if (window.innerWidth < 1200) return;
     const frame = window.requestAnimationFrame(() => {
       const panel = document.querySelector<HTMLElement>("[data-component-inspector-body]");
       const field = panel?.querySelector<HTMLElement>(
