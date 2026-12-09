@@ -14,6 +14,7 @@ let lastCacheAttempt = 0;
 let lastCacheAttemptFailed = false;
 let cacheRefresh: Promise<void> | null = null;
 const CACHE_REFRESH_FAILURE_BACKOFF_MS = 30_000;
+const MAX_CONCURRENT_STICKY_REFRESHES = 2;
 const refreshingChannels = new Set<string>();
 
 export const refreshStickyCache = async (): Promise<void> => {
@@ -69,10 +70,16 @@ export class StickyMessageListener extends Listener {
 
     const sticky = stickyChannels.get(message.channelId);
     if (!sticky) return;
-    sticky.count += 1;
-    if (sticky.count < Math.max(5, sticky.interval)) return;
+    const refreshInterval = Number.isSafeInteger(sticky.interval)
+      ? Math.max(5, sticky.interval)
+      : 10;
+    sticky.count = Math.min(sticky.count + 1, refreshInterval);
+    if (sticky.count < refreshInterval) return;
 
-    if (refreshingChannels.has(message.channelId)) return;
+    if (
+      refreshingChannels.has(message.channelId) ||
+      refreshingChannels.size >= MAX_CONCURRENT_STICKY_REFRESHES
+    ) return;
     sticky.count = 0;
     refreshingChannels.add(message.channelId);
     void (async () => {
