@@ -435,7 +435,10 @@ export const useMessageStore = create<MessageState>()(
           changed ||= normalized.changed;
           return normalized.message;
         });
-        if (!changed) return;
+        if (!changed) {
+          cleanMessagesSnapshot = JSON.stringify(state.messages);
+          return;
+        }
         const activeIndex = Math.max(0, Math.min(state.activeMessageIndex, messages.length - 1));
         rawSet({
           messages,
