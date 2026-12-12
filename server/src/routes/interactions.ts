@@ -179,6 +179,7 @@ router.post(
       res.status(504).json({
         ok: false,
         delivered: false,
+        callbackAttempted: false,
         error: "The interaction acknowledgement budget was exhausted before callback delivery.",
       });
       return;
