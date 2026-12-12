@@ -149,7 +149,22 @@ router.post(
 
     const startedAt = interactionStartTimes.get(req) ?? Date.now();
     const interaction = req.body;
-    const response = await handleInteraction(interaction, startedAt);
+    let response: Awaited<ReturnType<typeof handleInteraction>>;
+    try {
+      response = await handleInteraction(interaction, startedAt);
+    } catch (error) {
+      cleanupDeferredInteraction(interaction.id);
+      log.error(
+        `Interaction handler failed before callback delivery for ${interaction.id}: ${error instanceof Error ? error.message : String(error)}`,
+      );
+      res.status(500).json({
+        ok: false,
+        delivered: false,
+        callbackAttempted: false,
+        error: "The interaction could not be processed.",
+      });
+      return;
+    }
 
     // A Ping never reaches this route (the worker only relays components and
     // modals), but posting a Pong to the callback endpoint would be nonsense.
