@@ -11,7 +11,7 @@ import {
   createScheduledMessage,
   createStickyMessage,
   deleteScheduledMessage,
-  getActiveStickyMessages,
+  getStickyMessage,
   getScheduledMessage,
   listScheduledMessages,
   refreshStickyMessage,
@@ -237,8 +237,11 @@ router.post("/sticky", requireStaffPermission("automation"), requireStaffPermiss
   res.status(201).json({ success: true });
 }));
 
-router.get("/sticky/active", requireAdminKey, asyncHandler(async (_req, res) => {
-  res.json(await getActiveStickyMessages());
+router.get("/sticky/:channelId", requireAdminKey, asyncHandler(async (req, res) => {
+  if (!snowflake(req.params.channelId)) throw ApiError.badRequest("Invalid channel ID.");
+  const sticky = await getStickyMessage(req.params.channelId);
+  if (!sticky) throw ApiError.notFound("Sticky message not found.");
+  res.json(sticky);
 }));
 
 router.post("/sticky/:channelId/refresh", requireAdminKey, asyncHandler(async (req, res) => {
