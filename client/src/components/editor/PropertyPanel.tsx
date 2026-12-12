@@ -7,7 +7,6 @@ import { COMPONENT_FORMS } from "./ComponentForms";
 import { EmbedEditor } from "./EmbedEditor";
 import { componentLabel, isInteractiveComponent } from "../../utils/componentsV2";
 import { findComponent, findFirstComponentByType } from "../../utils/tree";
-import { EDITOR_MODES } from "../../utils/constants";
 import { useMessageStore, type Selection } from "../../store/messageStore";
 import { UI_THEME_CONFIG } from "../../config/uiThemeConfig";
 
@@ -140,9 +139,7 @@ export const PropertyPanel = ({
         : state.activeMessageIndex ?? 0;
     return state.messages?.[targetMessageIndex] ?? state.data;
   });
-  const isV2Message =
-    Boolean((messageData.flags ?? 0) & (1 << 15)) ||
-    (messageData as any).mode === EDITOR_MODES.V2;
+  const isV2Message = Boolean((messageData.flags ?? 0) & (1 << 15));
   const primaryTextDisplay = isV2Message
     ? findFirstComponentByType(messageData.components, ComponentType.TextDisplay)
     : undefined;
