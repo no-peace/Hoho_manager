@@ -142,11 +142,6 @@ export class AutomationRepository extends BaseRepository {
     return Number(row?.count ?? 0);
   }
 
-  async listActiveSticky(): Promise<StickyMessageRow[]> {
-    const rows = await this.db.query<StickyMessageRow>("SELECT * FROM sticky_messages WHERE enabled = 1");
-    return rows.map(hydratePayload);
-  }
-
   async findSticky(channelId: string): Promise<StickyMessageRow | undefined> {
     const row = await this.db.get<StickyMessageRow>("SELECT * FROM sticky_messages WHERE channel_id = @channelId AND enabled = 1", { channelId });
     return row ? hydratePayload(row) : undefined;
