@@ -31,7 +31,7 @@ const InspectorSurface = ({
       typeof window.matchMedia === "function" &&
       window.matchMedia("(max-width: 1199px)").matches,
   );
-  const panelRef = useRef<HTMLElement>(null);
+  const panelRef = useRef<HTMLElement | null>(null);
   const restoreFocusRef = useRef<HTMLElement | null>(null);
 
   useEffect(() => {
