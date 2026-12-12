@@ -465,10 +465,7 @@ export const BackupsModal: React.FC<{ open: boolean; onClose: () => void }> = ({
     try {
       const text = await file.text();
       const document = parseImportedJson(text);
-      useMessageStore.getState().load({
-        data: document,
-        mode: document?.mode,
-      });
+      useMessageStore.getState().load({ data: document });
       setCurrentName(file.name.replace(/\.json$/i, ""));
       showToast("Imported JSON file into studio", "success");
       onClose();
