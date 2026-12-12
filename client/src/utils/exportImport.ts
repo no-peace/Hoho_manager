@@ -218,9 +218,12 @@ export const fromQueryData = (parsed: unknown): ParsedQueryData => {
       const backup = requireRecord(firstBackup, "Backup");
       rawList = readArray(backup.messages, "Backup messages");
     }
-  } else if (rawData.messages !== undefined) {
+  }
+  if (rawList.length === 0 && rawData.messages !== undefined) {
     rawList = readArray(rawData.messages, "Messages");
-  } else if (
+  }
+  if (
+    rawList.length === 0 &&
     [
       "content",
       "embeds",
