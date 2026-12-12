@@ -3,7 +3,6 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 const mocks = vi.hoisted(() => ({
   listSchedules: vi.fn(),
   listExpiring: vi.fn(),
-  listActiveSticky: vi.fn(),
   getNextScheduleAt: vi.fn(),
   getNextExpiringAt: vi.fn(),
   findDueSchedules: vi.fn(),
@@ -23,7 +22,6 @@ vi.mock("../src/repositories/automationRepository.js", () => ({
   automationRepository: {
     listSchedules: mocks.listSchedules,
     listExpiring: mocks.listExpiring,
-    listActiveSticky: mocks.listActiveSticky,
     getNextScheduleAt: mocks.getNextScheduleAt,
     getNextExpiringAt: mocks.getNextExpiringAt,
     findDueSchedules: mocks.findDueSchedules,
@@ -49,7 +47,6 @@ describe("automation service", () => {
     vi.clearAllMocks();
     mocks.listSchedules.mockResolvedValue([]);
     mocks.listExpiring.mockResolvedValue([]);
-    mocks.listActiveSticky.mockResolvedValue([]);
     mocks.getNextScheduleAt.mockResolvedValue(null);
     mocks.getNextExpiringAt.mockResolvedValue(null);
     mocks.findDueSchedules.mockResolvedValue([]);
@@ -78,7 +75,6 @@ describe("automation service", () => {
     });
     expect(mocks.getNextScheduleAt).toHaveBeenCalledTimes(1);
     expect(mocks.getNextExpiringAt).toHaveBeenCalledTimes(1);
-    expect(mocks.listActiveSticky).toHaveBeenCalledTimes(1);
     expect(mocks.listSchedules).not.toHaveBeenCalled();
     expect(mocks.listExpiring).not.toHaveBeenCalled();
     expect(mocks.findDueSchedules).not.toHaveBeenCalled();
@@ -220,7 +216,7 @@ describe("automation service", () => {
       created_by: "staff",
       created_at: new Date().toISOString(),
     };
-    mocks.listActiveSticky.mockResolvedValue([sticky]);
+    mocks.findSticky.mockResolvedValue(sticky);
 
     const service = await import("../src/services/automationService.js");
     await service.initializeAutomationService();
