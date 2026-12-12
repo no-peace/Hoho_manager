@@ -971,8 +971,8 @@ export const createInteractionResponse = async (
   apiRequest("POST", `/interactions/${encodeURIComponent(interactionId)}/${encodeURIComponent(interactionToken)}/callback`, {
     auth: "",
     body: response,
-    retries: 1,
-    // Keep the first attempt + retry + backoff below Discord's 3-second initial-response deadline.
+    retries: 0,
+    // Initial interaction callbacks are non-idempotent; never retry an ambiguous delivery.
     timeoutMs: options?.timeoutMs ?? 1_000,
   });
 
