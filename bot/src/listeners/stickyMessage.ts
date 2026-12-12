@@ -8,48 +8,147 @@ interface StickyChannel {
   currentMessageId: string | null;
 }
 
-const stickyChannels = new Map<string, StickyChannel & { count: number }>();
-let lastCacheRefresh = 0;
-let lastCacheAttempt = 0;
-let lastCacheAttemptFailed = false;
-let cacheRefresh: Promise<void> | null = null;
-const CACHE_REFRESH_FAILURE_BACKOFF_MS = 30_000;
-const MAX_CONCURRENT_STICKY_REFRESHES = 2;
+interface CachedStickyChannel {
+  sticky: StickyChannel | null;
+  count: number;
+  expiresAt: number;
+}
+
+const stickyChannels = new Map<string, CachedStickyChannel>();
+const pendingLookups = new Set<string>();
+const pendingMessageCounts = new Map<string, number>();
 const refreshingChannels = new Set<string>();
 
-export const refreshStickyCache = async (): Promise<void> => {
-  if (cacheRefresh) return cacheRefresh;
-  if (lastCacheAttemptFailed && Date.now() - lastCacheAttempt < CACHE_REFRESH_FAILURE_BACKOFF_MS) return;
-  cacheRefresh = (async () => {
+const MAX_STICKY_CACHE_ENTRIES = 1_000;
+const MAX_CONCURRENT_STICKY_LOOKUPS = 4;
+const MAX_CONCURRENT_STICKY_REFRESHES = 2;
+const STICKY_CACHE_TTL_MS = 60_000;
+const LOOKUP_FAILURE_TTL_MS = 10_000;
+
+const isRecord = (value: unknown): value is Record<string, unknown> =>
+  value !== null && typeof value === "object" && !Array.isArray(value);
+
+const cacheStickyChannel = (channelId: string, entry: CachedStickyChannel): void => {
+  stickyChannels.delete(channelId);
+  stickyChannels.set(channelId, entry);
+  while (stickyChannels.size > MAX_STICKY_CACHE_ENTRIES) {
+    const oldest = stickyChannels.keys().next().value;
+    if (oldest === undefined) break;
+    stickyChannels.delete(oldest);
+  }
+};
+
+const processStickyMessages = (
+  channelId: string,
+  entry: CachedStickyChannel,
+  messageCount: number,
+): void => {
+  const sticky = entry.sticky;
+  if (!sticky) return;
+
+  const interval = Number.isSafeInteger(sticky.interval)
+    ? Math.max(5, Math.min(50, sticky.interval))
+    : 10;
+  entry.count = Math.min(entry.count + messageCount, interval);
+  if (
+    entry.count < interval ||
+    refreshingChannels.has(channelId) ||
+    refreshingChannels.size >= MAX_CONCURRENT_STICKY_REFRESHES
+  ) return;
+
+  entry.count = 0;
+  refreshingChannels.add(channelId);
+  void (async () => {
     try {
-      const response = await fetch(`${env.apiBaseUrl}/api/automation/sticky/active`, {
-        headers: { "x-admin-key": env.adminApiKey },
-        signal: AbortSignal.timeout(5_000),
-      });
+      const response = await fetch(
+        `${env.apiBaseUrl}/api/automation/sticky/${encodeURIComponent(channelId)}/refresh`,
+        {
+          method: "POST",
+          headers: { "x-admin-key": env.adminApiKey },
+          signal: AbortSignal.timeout(8_000),
+        },
+      );
       if (!response.ok) {
-        const status = response.status;
-        await response.body?.cancel().catch(() => undefined);
-        throw new Error(`API returned ${status}`);
+        const detail = await response.text();
+        throw new Error(`API returned ${response.status}: ${detail}`);
       }
-      const rows = await response.json() as StickyChannel[];
-      const next = new Map<string, StickyChannel & { count: number }>();
-      for (const row of rows) {
-        const previous = stickyChannels.get(row.channelId);
-        next.set(row.channelId, { ...row, count: previous?.count ?? 0 });
+      const result: unknown = await response.json();
+      if (!isRecord(result) || typeof result.messageId !== "string") {
+        throw new Error("Sticky refresh returned an invalid message ID.");
       }
-      stickyChannels.clear();
-      next.forEach((value, key) => stickyChannels.set(key, value));
-      lastCacheRefresh = Date.now();
-      lastCacheAttemptFailed = false;
+      const current = stickyChannels.get(channelId);
+      if (current?.sticky) {
+        cacheStickyChannel(channelId, {
+          ...current,
+          sticky: { ...current.sticky, currentMessageId: result.messageId },
+          expiresAt: Date.now() + STICKY_CACHE_TTL_MS,
+        });
+      }
     } catch (error) {
-      lastCacheAttemptFailed = true;
-      console.warn("[sticky] Could not refresh sticky-message cache:", error);
+      console.warn(`[sticky] Could not refresh sticky message in ${channelId}:`, error);
     } finally {
-      lastCacheAttempt = Date.now();
-      cacheRefresh = null;
+      refreshingChannels.delete(channelId);
     }
   })();
-  return cacheRefresh;
+};
+
+const lookupStickyChannel = async (channelId: string): Promise<void> => {
+  try {
+    const response = await fetch(
+      `${env.apiBaseUrl}/api/automation/sticky/${encodeURIComponent(channelId)}`,
+      {
+        headers: { "x-admin-key": env.adminApiKey },
+        signal: AbortSignal.timeout(5_000),
+      },
+    );
+
+    if (response.status === 404) {
+      await response.body?.cancel().catch(() => undefined);
+      cacheStickyChannel(channelId, {
+        sticky: null,
+        count: 0,
+        expiresAt: Date.now() + STICKY_CACHE_TTL_MS,
+      });
+      return;
+    }
+    if (!response.ok) {
+      const status = response.status;
+      await response.body?.cancel().catch(() => undefined);
+      throw new Error(`API returned ${status}`);
+    }
+
+    const result: unknown = await response.json();
+    if (
+      !isRecord(result) ||
+      result.channelId !== channelId ||
+      !Number.isSafeInteger(result.interval) ||
+      typeof result.currentMessageId !== "string" && result.currentMessageId !== null
+    ) {
+      throw new Error("Sticky lookup returned an invalid channel record.");
+    }
+
+    const entry: CachedStickyChannel = {
+      sticky: {
+        channelId,
+        interval: result.interval as number,
+        currentMessageId: result.currentMessageId,
+      },
+      count: 0,
+      expiresAt: Date.now() + STICKY_CACHE_TTL_MS,
+    };
+    cacheStickyChannel(channelId, entry);
+    processStickyMessages(channelId, entry, pendingMessageCounts.get(channelId) ?? 1);
+  } catch (error) {
+    cacheStickyChannel(channelId, {
+      sticky: null,
+      count: 0,
+      expiresAt: Date.now() + LOOKUP_FAILURE_TTL_MS,
+    });
+    console.warn(`[sticky] Could not look up sticky message in ${channelId}:`, error);
+  } finally {
+    pendingLookups.delete(channelId);
+    pendingMessageCounts.delete(channelId);
+  }
 };
 
 export class StickyMessageListener extends Listener {
@@ -61,48 +160,24 @@ export class StickyMessageListener extends Listener {
     const message = args[0] as Message;
     if (!message || message.author?.bot || !message.guildId || !message.channelId) return;
 
-    if (
-      Date.now() - lastCacheRefresh > 60_000 &&
-      (!lastCacheAttemptFailed || Date.now() - lastCacheAttempt >= CACHE_REFRESH_FAILURE_BACKOFF_MS)
-    ) {
-      void refreshStickyCache();
+    const channelId = message.channelId;
+    const now = Date.now();
+    const cached = stickyChannels.get(channelId);
+    if (cached && cached.expiresAt > now) {
+      cacheStickyChannel(channelId, cached);
+      processStickyMessages(channelId, cached, 1);
+      return;
     }
+    if (cached) stickyChannels.delete(channelId);
 
-    const sticky = stickyChannels.get(message.channelId);
-    if (!sticky) return;
-    const refreshInterval = Number.isSafeInteger(sticky.interval)
-      ? Math.max(5, sticky.interval)
-      : 10;
-    sticky.count = Math.min(sticky.count + 1, refreshInterval);
-    if (sticky.count < refreshInterval) return;
+    if (pendingLookups.has(channelId)) {
+      pendingMessageCounts.set(channelId, (pendingMessageCounts.get(channelId) ?? 1) + 1);
+      return;
+    }
+    if (pendingLookups.size >= MAX_CONCURRENT_STICKY_LOOKUPS) return;
 
-    if (
-      refreshingChannels.has(message.channelId) ||
-      refreshingChannels.size >= MAX_CONCURRENT_STICKY_REFRESHES
-    ) return;
-    sticky.count = 0;
-    refreshingChannels.add(message.channelId);
-    void (async () => {
-      try {
-        const response = await fetch(`${env.apiBaseUrl}/api/automation/sticky/${encodeURIComponent(message.channelId)}/refresh`, {
-          method: "POST",
-          headers: { "x-admin-key": env.adminApiKey },
-          signal: AbortSignal.timeout(8_000),
-        });
-        if (!response.ok) {
-          const detail = await response.text();
-          throw new Error(`API returned ${response.status}: ${detail}`);
-        }
-        const result = await response.json() as { messageId?: string };
-        const currentSticky = stickyChannels.get(message.channelId);
-        if (currentSticky) {
-          currentSticky.currentMessageId = result.messageId ?? currentSticky.currentMessageId;
-        }
-      } catch (error) {
-        console.warn(`[sticky] Could not refresh sticky message in ${message.channelId}:`, error);
-      } finally {
-        refreshingChannels.delete(message.channelId);
-      }
-    })();
+    pendingLookups.add(channelId);
+    pendingMessageCounts.set(channelId, 1);
+    void lookupStickyChannel(channelId);
   }
 }
