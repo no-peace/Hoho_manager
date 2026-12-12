@@ -71,30 +71,70 @@ export interface ModalInputField {
   channelTypes?: number[];
 }
 
-const modalFieldFromComponent = (component: any, label?: string, required?: boolean, fallbackIndex = 0): ModalInputField => {
+const isRecord = (value: unknown): value is Record<string, unknown> =>
+  value !== null && typeof value === "object" && !Array.isArray(value);
+
+const modalFieldFromComponent = (
+  component: unknown,
+  label?: string,
+  required?: boolean,
+  fallbackIndex = 0,
+): ModalInputField => {
+  const record = isRecord(component) ? component : {};
   const typeMap: Record<number, ModalInputField["fieldType"]> = {
-    4: "text_input", 3: "string_select", 5: "user_select", 6: "role_select",
-    7: "mentionable_select", 8: "channel_select", 21: "radio_group",
-    22: "checkbox_group", 23: "checkbox", 19: "file_upload", 10: "text_display",
+    4: "text_input",
+    3: "string_select",
+    5: "user_select",
+    6: "role_select",
+    7: "mentionable_select",
+    8: "channel_select",
+    21: "radio_group",
+    22: "checkbox_group",
+    23: "checkbox",
+    19: "file_upload",
+    10: "text_display",
   };
-  const fieldType = typeMap[Number(component?.type)] ?? "text_input";
-  const options = Array.isArray(component?.options)
-    ? component.options.map((option: any) => [option.label ?? "", option.value ?? "", option.description ?? ""].join(" | ")).join("\n")
+  const fieldType = typeMap[Number(record.type)] ?? "text_input";
+  const options = Array.isArray(record.options)
+    ? record.options
+        .filter(isRecord)
+        .map((option) => [
+          asText(option.label),
+          asText(option.value),
+          asText(option.description),
+        ].join(" | "))
+        .join("\n")
     : "";
+  const customId = typeof record.custom_id === "string" && record.custom_id.length > 0
+    ? record.custom_id
+    : typeof record.customId === "string" && record.customId.length > 0
+      ? record.customId
+      : `field_${fallbackIndex + 1}`;
+
   return {
-    customId: component?.custom_id || component?.customId || `field_${fallbackIndex + 1}`,
-    label: label ?? component?.label ?? component?.description ?? "Question",
+    customId,
+    label: label ?? (
+      typeof record.label === "string"
+        ? record.label
+        : typeof record.description === "string"
+          ? record.description
+          : "Question"
+    ),
     fieldType,
-    style: Number(component?.style) === 2 ? 2 : 1,
-    placeholder: component?.placeholder || "",
-    required: required ?? component?.required !== false,
-    minLength: typeof component?.min_length === "number" ? component.min_length : undefined,
-    maxLength: typeof component?.max_length === "number" ? component.max_length : undefined,
-    minValues: typeof component?.min_values === "number" ? component.min_values : undefined,
-    maxValues: typeof component?.max_values === "number" ? component.max_values : undefined,
+    style: Number(record.style) === 2 ? 2 : 1,
+    placeholder: typeof record.placeholder === "string" ? record.placeholder : "",
+    required: required ?? record.required !== false,
+    minLength: typeof record.min_length === "number" ? record.min_length : undefined,
+    maxLength: typeof record.max_length === "number" ? record.max_length : undefined,
+    minValues: typeof record.min_values === "number" ? record.min_values : undefined,
+    maxValues: typeof record.max_values === "number" ? record.max_values : undefined,
     optionsText: options,
-    content: component?.content ?? "",
-    channelTypes: Array.isArray(component?.channel_types) ? component.channel_types.filter((value: unknown): value is number => typeof value === "number" && Number.isInteger(value)) : undefined,
+    content: typeof record.content === "string" ? record.content : "",
+    channelTypes: Array.isArray(record.channel_types)
+      ? record.channel_types.filter(
+          (value): value is number => typeof value === "number" && Number.isInteger(value),
+        )
+      : undefined,
   };
 };
 
@@ -102,18 +142,19 @@ const parseModalComponents = (components: unknown): ModalInputField[] => {
   if (!Array.isArray(components)) return [];
   const fields: ModalInputField[] = [];
   for (const item of components) {
-    if (!item || typeof item !== "object") continue;
-    const record = item as any;
-    if (record.type === 1 && Array.isArray(record.components)) {
-      for (const input of record.components) {
-        if (input && typeof input === "object") fields.push(modalFieldFromComponent(input, undefined, undefined, fields.length));
+    if (!isRecord(item)) continue;
+    if (item.type === 1 && Array.isArray(item.components)) {
+      for (const input of item.components) {
+        if (isRecord(input)) {
+          fields.push(modalFieldFromComponent(input, undefined, undefined, fields.length));
+        }
       }
-    } else if (record.type === 18 && record.component) {
-      fields.push(modalFieldFromComponent(record.component, record.label, record.required, fields.length));
-    } else if (record.type === 10) {
-      fields.push(modalFieldFromComponent(record, undefined, undefined, fields.length));
-    } else if (record.type) {
-      fields.push(modalFieldFromComponent(record, undefined, undefined, fields.length));
+    } else if (item.type === 18 && isRecord(item.component)) {
+      const label = typeof item.label === "string" ? item.label : undefined;
+      const required = typeof item.required === "boolean" ? item.required : undefined;
+      fields.push(modalFieldFromComponent(item.component, label, required, fields.length));
+    } else if (typeof item.type === "number" && Number.isInteger(item.type) && item.type !== 0) {
+      fields.push(modalFieldFromComponent(item, undefined, undefined, fields.length));
     }
   }
   return fields.slice(0, 5);
