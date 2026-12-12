@@ -117,7 +117,7 @@ const InspectorSurface = ({
           : "min-[1200px]:hidden"}`}
       >
         {children}
-      </InspectorSurface>
+      </aside>
     </>
   );
 };
@@ -395,7 +395,7 @@ export const PropertyPanel = ({
             />
           )}
         </div>
-      </aside>
+      </InspectorSurface>
     </>
   );
 };
