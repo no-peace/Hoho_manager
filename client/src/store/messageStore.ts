@@ -208,10 +208,13 @@ const normalizeStableMessageIds = (message: MessageData): { message: MessageData
       const itemId = stableId(item._id);
       return itemId === item._id ? item : { ...item, _id: itemId };
     });
+    const childrenChanged = children?.some(
+      (child, index) => child !== component.components?.[index],
+    ) === true;
     const componentChanged =
       componentId !== component._id ||
       accessory !== component.accessory ||
-      children !== component.components && children !== undefined ||
+      childrenChanged ||
       options?.some((option, index) => option !== component.options?.[index]) === true ||
       items?.some((item, index) => item !== component.items?.[index]) === true;
     if (!componentChanged) return component;
