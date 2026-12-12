@@ -1,7 +1,10 @@
 // bot/src/listeners/interactionRelay.ts
 import { Listener } from "@sapphire/framework";
-import { InteractionResponseType, MessageFlags, Routes } from "discord.js";
+import { InteractionResponseType, MessageFlags } from "discord.js";
 import { env } from "../lib/env.js";
+
+const RELAY_TIMEOUT_MS = 2_500;
+const FALLBACK_SAFE_STATUSES = new Set([400, 401, 403, 404, 413, 422, 429, 504]);
 
 const isRecord = (value: unknown): value is Record<string, unknown> =>
   value !== null && typeof value === "object" && !Array.isArray(value);
@@ -18,6 +21,12 @@ const isInteractionCallbackTarget = (
     value.token.length <= 512 &&
     /^[A-Za-z0-9._-]+$/.test(value.token)
   );
+};
+
+const isDefinitelyNotSent = (error: unknown): boolean => {
+  if (!(error instanceof Error) || !("cause" in error) || !isRecord(error.cause)) return false;
+  const code = error.cause.code;
+  return code === "ECONNREFUSED" || code === "ENOTFOUND" || code === "EAI_AGAIN";
 };
 
 export class RawInteractionRelay extends Listener {
@@ -42,66 +51,90 @@ export class RawInteractionRelay extends Listener {
     ) return;
 
     const controller = new AbortController();
-    const timeout = setTimeout(() => controller.abort(), 2_600);
+    const timeout = setTimeout(() => controller.abort(), RELAY_TIMEOUT_MS);
 
     try {
-      const res = await fetch(`${env.apiBaseUrl}/api/interactions/relay`, {
+      const response = await fetch(`${env.apiBaseUrl}/api/interactions/relay`, {
         method: "POST",
         headers: {
           "Content-Type": "application/json",
           "x-admin-key": env.adminApiKey,
         },
-        body: JSON.stringify(rawInteraction, (_, v) =>
-          typeof v === "bigint" ? v.toString() : v,
+        body: JSON.stringify(rawInteraction, (_, value) =>
+          typeof value === "bigint" ? value.toString() : value,
         ),
         signal: controller.signal,
       });
 
-      if (!res.ok) {
-        const text = await res.text();
-        this.container.logger.warn(`API rejected relay: ${res.status} - ${text}`);
-        await this.sendFallbackResponse(rawInteraction);
+      if (!response.ok) {
+        const detail = await response.text();
+        this.container.logger.warn(`API rejected relay: ${response.status} - ${detail}`);
+        if (FALLBACK_SAFE_STATUSES.has(response.status)) {
+          await this.sendFallbackResponse(rawInteraction);
+        } else {
+          this.container.logger.warn(
+            `Relay returned ${response.status}; fallback suppressed because callback delivery may already have been attempted.`,
+          );
+        }
       } else {
-        await res.body?.cancel().catch(() => undefined);
+        await response.body?.cancel().catch(() => undefined);
         this.container.logger.info("Successfully relayed component/modal interaction to API.");
       }
     } catch (error) {
-      this.container.logger.error(`Failed to reach the API at ${env.apiBaseUrl}`, error);
-      await this.sendFallbackResponse(rawInteraction);
+      if (controller.signal.aborted) {
+        this.container.logger.warn(
+          "Interaction relay timed out; fallback suppressed because callback delivery status is unknown.",
+        );
+      } else if (isDefinitelyNotSent(error)) {
+        this.container.logger.error("Interaction API connection was refused or could not be resolved.", error);
+        await this.sendFallbackResponse(rawInteraction);
+      } else {
+        this.container.logger.error(
+          "Interaction relay failed with an unknown delivery state; fallback suppressed to avoid a duplicate initial response.",
+          error,
+        );
+      }
     } finally {
       clearTimeout(timeout);
     }
   }
 
   /**
-   * Dispatches an ephemeral error callback to Discord before the 3,000ms deadline expires
-   * when the central Express API fails to answer or times out.
+   * Sends one direct, non-retried callback only when the API confirms that no
+   * callback was attempted or the network connection never reached the API.
    */
   private async sendFallbackResponse(rawInteraction: unknown): Promise<void> {
     if (!isInteractionCallbackTarget(rawInteraction)) return;
 
     try {
-      await this.container.client.rest.post(
-        Routes.interactionCallback(rawInteraction.id, rawInteraction.token),
+      const response = await fetch(
+        `https://discord.com/api/v10/interactions/${rawInteraction.id}/${rawInteraction.token}/callback`,
         {
-          body: {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
             type: InteractionResponseType.ChannelMessageWithSource,
             data: {
-              content:
-                "⚠️ The action service is temporarily unavailable. Please try again later.",
+              content: "⚠️ The action service is temporarily unavailable. Please try again later.",
               flags: MessageFlags.Ephemeral,
             },
-          },
-          auth: false,
+          }),
+          signal: AbortSignal.timeout(350),
         },
       );
+      if (!response.ok) {
+        const status = response.status;
+        await response.body?.cancel().catch(() => undefined);
+        throw new Error(`Discord rejected the fallback callback with status ${status}.`);
+      }
+      await response.body?.cancel().catch(() => undefined);
       this.container.logger.info(
         `Dispatched fallback ephemeral error response for interaction ${rawInteraction.id}`,
       );
-    } catch (fallbackError) {
+    } catch (error) {
       this.container.logger.error(
-        `Failed to send fallback response to Discord for interaction ${rawInteraction.id}:`,
-        fallbackError,
+        `Fallback response failed for interaction ${rawInteraction.id}:`,
+        error,
       );
     }
   }
