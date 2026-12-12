@@ -430,5 +430,5 @@ export const getAutomationCacheState = () => ({
   hasExpiringMessages,
   nextScheduleAt,
   nextDeleteAt,
-  stickyCount: stickyCache.size,
+  stickyCount: 0,
 });
