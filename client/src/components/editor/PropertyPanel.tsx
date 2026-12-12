@@ -1,5 +1,5 @@
 import { Copy, Trash2, X, Sliders, Workflow } from "lucide-react";
-import { useState, useEffect, useRef, type KeyboardEvent as ReactKeyboardEvent } from "react";
+import { useState, useEffect, useRef, type KeyboardEvent as ReactKeyboardEvent, type ReactNode } from "react";
 import { ButtonStyle, ComponentType } from "@dmb/shared";
 import { IconButton } from "../ui/Button";
 import { FlowBuilder } from "../actions/FlowBuilder";
@@ -14,7 +14,7 @@ import { UI_THEME_CONFIG } from "../../config/uiThemeConfig";
 type PanelTab = "properties" | "flow";
 
 interface InspectorSurfaceProps {
-  children: React.ReactNode;
+  children: ReactNode;
   labelledBy: string;
   onClose: () => void;
   desktopDocked?: boolean;
@@ -84,10 +84,14 @@ const InspectorSurface = ({
     }
 
     const active = document.activeElement;
-    if (event.shiftKey && (active === first || !panel.contains(active))) {
+    const activeIndex = active instanceof HTMLElement ? focusable.indexOf(active) : -1;
+    if (activeIndex === -1) {
+      event.preventDefault();
+      (event.shiftKey ? last : first).focus();
+    } else if (event.shiftKey && activeIndex === 0) {
       event.preventDefault();
       last.focus();
-    } else if (!event.shiftKey && (active === last || !panel.contains(active))) {
+    } else if (!event.shiftKey && activeIndex === focusable.length - 1) {
       event.preventDefault();
       first.focus();
     }
