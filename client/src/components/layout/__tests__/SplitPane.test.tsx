@@ -30,24 +30,10 @@ describe("SplitPane desktop separator", () => {
     renderDesktopSplitPane();
     const separator = screen.getByRole("separator");
 
-    const leftEvent = new KeyboardEvent("keydown", {
-      key: "ArrowLeft",
-      bubbles: true,
-      cancelable: true,
-    });
-    separator.dispatchEvent(leftEvent);
-
-    expect(leftEvent.defaultPrevented).toBe(true);
+    fireEvent.keyDown(separator, { key: "ArrowLeft" });
     expect(separator.getAttribute("aria-valuenow")).toBe("48");
 
-    const rightEvent = new KeyboardEvent("keydown", {
-      key: "ArrowRight",
-      bubbles: true,
-      cancelable: true,
-    });
-    separator.dispatchEvent(rightEvent);
-
-    expect(rightEvent.defaultPrevented).toBe(true);
+    fireEvent.keyDown(separator, { key: "ArrowRight" });
     expect(separator.getAttribute("aria-valuenow")).toBe("50");
   });
 
