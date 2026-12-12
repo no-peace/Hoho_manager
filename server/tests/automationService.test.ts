@@ -204,7 +204,31 @@ describe("automation service", () => {
     expect(mocks.updateSchedule).toHaveBeenCalledWith(4, expect.objectContaining({ enabled: 0 }));
   });
 
-  it("refreshes a cached sticky message by replacing the previous Discord message", async () => {
+  it("returns one channel-scoped sticky summary without listing all active sticky rows", async () => {
+    mocks.findSticky.mockResolvedValue({
+      id: 3,
+      guild_id: "guild",
+      channel_id: "channel",
+      current_message_id: "sticky-message",
+      payload_json: { content: "Notice" },
+      interval_messages: 15,
+      enabled: 1,
+      created_by: "staff",
+      created_at: new Date().toISOString(),
+    });
+
+    const service = await import("../src/services/automationService.js");
+    const sticky = await service.getStickyMessage("channel");
+
+    expect(mocks.findSticky).toHaveBeenCalledWith("channel");
+    expect(sticky).toEqual({
+      channelId: "channel",
+      interval: 15,
+      currentMessageId: "sticky-message",
+    });
+  });
+
+  it("loads the sticky row for one channel before replacing its previous Discord message", async () => {
     const sticky = {
       id: 2,
       guild_id: "guild",
