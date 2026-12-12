@@ -187,10 +187,10 @@ const ActionRowForm = ({ component, update }: ComponentFormProps) => {
           <span className="text-[0.6875rem] font-semibold uppercase tracking-wide text-[#A1A8B8]">Existing controls</span>
           {children.map((child, index) => (
             <button
-              key={child._id ?? index}
+              key={child._id!}
               type="button"
               onClick={() => {
-                if (child._id) useMessageStore.getState().select({ kind: "component", id: child._id });
+                useMessageStore.getState().select({ kind: "component", id: child._id! });
               }}
               className="flex min-h-9 w-full items-center justify-between rounded-md border border-[#272D3A] bg-[#1D2230] px-2.5 text-left text-xs text-[#F1F3F9] transition-colors hover:border-[#818CF8]/60 hover:bg-[#252B3A] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#818CF8]"
             >
