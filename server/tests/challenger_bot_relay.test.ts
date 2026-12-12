@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { container } from "@sapphire/framework";
-import { InteractionResponseType, MessageFlags, Routes } from "discord.js";
+import { InteractionResponseType, MessageFlags } from "discord.js";
 import { RawInteractionRelay } from "../../bot/src/listeners/interactionRelay.js";
 import { api } from "../../bot/src/lib/api.js";
 
@@ -151,15 +151,12 @@ describe("Empirical Challenger: Bot Interaction Relay Timeout Fallback & Clean B
   });
 
   describe("Relay Timeout & Failure Fallback (RB-19)", () => {
-    it("dispatches ephemeral fallback response when API relay times out (2,600ms abort deadline)", async () => {
-      // Simulate slow API where fetch rejects when the AbortSignal fires
-      globalThis.fetch = vi.fn().mockImplementation((_url: string, opts: any) => {
+    it("does not send a fallback after an ambiguous relay timeout", async () => {
+      globalThis.fetch = vi.fn().mockImplementation((_url: string, opts: RequestInit | undefined) => {
         return new Promise((_, reject) => {
-          if (opts?.signal) {
-            opts.signal.addEventListener("abort", () => {
-              reject(new DOMException("The operation was aborted.", "AbortError"));
-            });
-          }
+          opts?.signal?.addEventListener("abort", () => {
+            reject(new DOMException("The operation was aborted.", "AbortError"));
+          });
         });
       });
 
@@ -171,64 +168,54 @@ describe("Empirical Challenger: Bot Interaction Relay Timeout Fallback & Clean B
       };
 
       const start = Date.now();
-      await listener.run({
-        t: "INTERACTION_CREATE",
-        d: interaction,
-      });
+      await listener.run({ t: "INTERACTION_CREATE", d: interaction });
       const elapsed = Date.now() - start;
 
-      // AbortController in interactionRelay triggers at 2,600ms
-      expect(elapsed).toBeGreaterThanOrEqual(2500);
-      expect(elapsed).toBeLessThan(3500);
-
-      // Verify fallback response was dispatched to Discord before 3,000ms deadline
-      expect(mockRestPost).toHaveBeenCalledTimes(1);
-      const [calledRoute, calledPayload] = mockRestPost.mock.calls[0];
-
-      expect(calledRoute).toBe(Routes.interactionCallback("103456789012345678", "timeout-token-1"));
-      expect(calledPayload).toEqual({
-        body: {
-          type: InteractionResponseType.ChannelMessageWithSource,
-          data: {
-            content: "⚠️ The action service is temporarily unavailable. Please try again later.",
-            flags: MessageFlags.Ephemeral,
-          },
-        },
-        auth: false,
-      });
-
-      expect(mockLogger.error).toHaveBeenCalledWith(
-        expect.stringContaining("Failed to reach the API"),
-        expect.any(Error),
+      expect(elapsed).toBeGreaterThanOrEqual(2400);
+      expect(elapsed).toBeLessThan(3200);
+      expect(mockRestPost).not.toHaveBeenCalled();
+      expect(globalThis.fetch).toHaveBeenCalledTimes(1);
+      expect(mockLogger.warn).toHaveBeenCalledWith(
+        expect.stringContaining("timed out; fallback suppressed"),
       );
     }, 10_000);
 
-    it("dispatches fallback response when API responds with HTTP 500 error", async () => {
-      globalThis.fetch = vi.fn().mockResolvedValue(
-        new Response("Internal Action Executor Crash", { status: 500, statusText: "Internal Server Error" }),
-      );
+    it("dispatches fallback for HTTP 500 only with an explicit pre-callback marker", async () => {
+      globalThis.fetch = vi.fn()
+        .mockResolvedValueOnce(new Response(JSON.stringify({
+          callbackAttempted: false,
+          error: "The interaction could not be processed.",
+        }), {
+          status: 500,
+          statusText: "Internal Server Error",
+          headers: { "Content-Type": "application/json" },
+        }))
+        .mockResolvedValueOnce(new Response(null, { status: 204 }));
 
       const interaction = {
-        type: 5, // ModalSubmit
+        type: 5,
         id: "113456789012345678",
         token: "error-token-500",
       };
 
-      await listener.run({
-        t: "INTERACTION_CREATE",
-        d: interaction,
-      });
+      await listener.run({ t: "INTERACTION_CREATE", d: interaction });
 
-      expect(mockRestPost).toHaveBeenCalledTimes(1);
-      const [calledRoute, calledPayload] = mockRestPost.mock.calls[0];
-
-      expect(calledRoute).toBe(Routes.interactionCallback("113456789012345678", "error-token-500"));
-      expect(calledPayload.body.type).toBe(InteractionResponseType.ChannelMessageWithSource);
-      expect(calledPayload.body.data.flags).toBe(MessageFlags.Ephemeral);
-      expect(calledPayload.auth).toBe(false);
+      expect(mockRestPost).not.toHaveBeenCalled();
+      expect(globalThis.fetch).toHaveBeenCalledTimes(2);
+      const fallbackUrl = String(vi.mocked(globalThis.fetch).mock.calls[1]?.[0]);
+      expect(fallbackUrl).toBe(
+        "https://discord.com/api/v10/interactions/113456789012345678/error-token-500/callback",
+      );
+      const fallbackInit = vi.mocked(globalThis.fetch).mock.calls[1]?.[1];
+      const fallbackBody = JSON.parse(String(fallbackInit?.body)) as {
+        type: number;
+        data: { flags: number };
+      };
+      expect(fallbackBody.type).toBe(InteractionResponseType.ChannelMessageWithSource);
+      expect(fallbackBody.data.flags).toBe(MessageFlags.Ephemeral);
 
       expect(mockLogger.warn).toHaveBeenCalledWith(
-        expect.stringContaining("API rejected relay: 500 - Internal Action Executor Crash"),
+        expect.stringContaining("API rejected relay: 500"),
       );
     });
 
