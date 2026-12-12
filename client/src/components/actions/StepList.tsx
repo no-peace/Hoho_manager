@@ -822,7 +822,7 @@ export const StepList = ({ steps, onChange, depth }: StepListProps) => {
     );
   };
 
-  const stepIds = steps.map((step, index) => step._id ?? `step-${index}`);
+  const stepIds = steps.map((step) => step._id!);
   const handleReorderSteps = (activeId: string, overId: string) => {
     const from = stepIds.indexOf(activeId);
     const to = stepIds.indexOf(overId);
@@ -838,7 +838,7 @@ export const StepList = ({ steps, onChange, depth }: StepListProps) => {
     <div className="space-y-2">
       <SortableList items={stepIds} onReorder={handleReorderSteps} strategy="vertical" renderOverlay={(activeId) => `Step ${stepIds.indexOf(activeId) + 1}`} className="space-y-2">
       {steps.map((step, index) => {
-        const stepId = step._id ?? stepIds[index]!;
+        const stepId = step._id!;
         return (
         <SortableItem key={stepId} id={stepId}>
         <div className="rounded-lg border border-[#272D3A] bg-[#161A23] p-3 space-y-2.5 shadow-sm">
