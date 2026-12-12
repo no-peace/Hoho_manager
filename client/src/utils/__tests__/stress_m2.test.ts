@@ -138,7 +138,7 @@ describe("Multi-message import, export, and store loading", () => {
     expect(state.messages[1]?.content).toBe("Direct Msg B");
   });
 
-  it("gracefully falls back on malformed or empty load payloads", () => {
+  it("gracefully falls back on null and empty load payloads without accepting unrelated objects", () => {
     useMessageStore.getState().load(null);
     expect(useMessageStore.getState().messages).toHaveLength(1);
     expect(useMessageStore.getState().data.content).toBe("");
@@ -148,6 +148,10 @@ describe("Multi-message import, export, and store loading", () => {
 
     useMessageStore.getState().load({ data: null });
     expect(useMessageStore.getState().messages).toHaveLength(1);
+
+    expect(() => useMessageStore.getState().load({ unrelated: true })).toThrow(
+      "The imported JSON does not contain a supported message or backup document.",
+    );
   });
 
   it("round-trips ten messages without losing content or embeds", () => {
