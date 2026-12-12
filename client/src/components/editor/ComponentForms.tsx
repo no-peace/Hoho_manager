@@ -100,7 +100,7 @@ const MediaGalleryForm = ({ component, update }: ComponentFormProps) => {
 
       <div className="space-y-2">
         {items.map((item, index) => (
-          <div key={item._id} className="flex items-end gap-2">
+          <div key={item._id!} className="flex items-end gap-2">
             <TextField
               className="flex-1"
               label={`Image ${index + 1}`}
@@ -331,9 +331,9 @@ const StringSelectForm = ({ component, update }: ComponentFormProps) => {
       </div>
 
       <SortableList
-        items={options.map((option, index) => option._id ?? `option-${index}`)}
+        items={options.map((option) => option._id!)}
         onReorder={(activeId, overId) => {
-          const from = options.findIndex((option, index) => (option._id ?? `option-${index}`) === activeId);
+          const from = options.findIndex((option, index) => option._id === activeId);
           const to = options.findIndex((option, index) => (option._id ?? `option-${index}`) === overId);
           if (from < 0 || to < 0 || from === to) return;
           const reordered = options.map((option) => option._id ? option : { ...option, _id: uid() });
@@ -347,7 +347,7 @@ const StringSelectForm = ({ component, update }: ComponentFormProps) => {
         className="space-y-2.5"
       >
         {options.map((option, index) => {
-          const optionId = option._id ?? `option-${index}`;
+          const optionId = option._id!;
           return (
           <SortableItem key={optionId} id={optionId}>
           <div className="p-2.5 rounded-lg border border-[#272D3A] bg-[#1D2230] space-y-2">
