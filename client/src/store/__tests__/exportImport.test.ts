@@ -1,7 +1,8 @@
 import { describe, expect, it, beforeEach } from "vitest";
 import { fromQueryData, toQueryData } from "../../utils/exportImport";
 import { useMessageStore } from "../messageStore";
-import { ComponentType, ButtonStyle } from "@dmb/shared";
+import { ComponentType, ButtonStyle, type MessageData } from "@dmb/shared";
+import { useActionStore } from "../actionStore";
 
 describe("Export / Import & Store Parity (INV-5)", () => {
   beforeEach(() => {
@@ -160,6 +161,48 @@ describe("Export / Import & Store Parity (INV-5)", () => {
     expect(state.messages[0].content).toBe("First");
     expect(state.messages[1].content).toBe("Second");
     expect(state.messages[2].content).toBe("Third");
+  });
+
+  it("repairs missing nested identities in persisted legacy editor state", () => {
+    const legacyMessage: MessageData = {
+      content: "Legacy",
+      thread_name: "",
+      embeds: [{ title: "Embed", fields: [{ name: "Field", value: "Value" }] }],
+      components: [
+        {
+          type: 3,
+          options: [{ label: "Option", value: "option" }],
+        },
+        {
+          type: 12,
+          items: [{ media: { url: "https://example.com/image.png" } }],
+        },
+      ],
+    };
+    useMessageStore.setState({
+      data: legacyMessage,
+      messages: [legacyMessage],
+      activeMessageIndex: 0,
+    });
+
+    useMessageStore.getState().ensureStableIds();
+
+    const normalized = useMessageStore.getState().messages[0]!;
+    expect(normalized._id).toBeTruthy();
+    expect(normalized.embeds[0]?._id).toBeTruthy();
+    expect(normalized.embeds[0]?.fields?.[0]?._id).toBeTruthy();
+    expect(normalized.components[0]?._id).toBeTruthy();
+    expect(normalized.components[0]?.options?.[0]?._id).toBeTruthy();
+    expect(normalized.components[1]?.items?.[0]?._id).toBeTruthy();
+  });
+
+  it("assigns stable IDs to action steps before they enter sortable flow state", () => {
+    useActionStore.getState().setFlow("button:legacy", [
+      { type: "dud", config: {} },
+    ]);
+
+    const step = useActionStore.getState().getFlow("button:legacy")[0];
+    expect(step?._id).toBeTruthy();
   });
 
   it("duplicates selected message with deep cloned components and re-generated IDs via duplicateMessage()", () => {
