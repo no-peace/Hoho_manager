@@ -131,9 +131,9 @@ const isRelayable = (value: unknown): value is DiscordInteraction => {
  * the interaction token itself, which is exactly how the interaction callback path replies 
  * a gateway connection is not needed to answer a gateway-delivered interaction.
  *
- * The worker therefore has nothing to send back to Discord; it only needs to
- * know whether the reply landed so it can fall back to its own error message when
- * the API is unreachable.
+ * The worker therefore has nothing to send back to Discord after a successful
+ * relay. It may send a fallback only when this route confirms that callback
+ * delivery was never attempted; ambiguous callback failures must not be retried.
  */
 router.post(
   "/relay",
@@ -158,7 +158,7 @@ router.post(
       return;
     }
 
-    const callbackBudgetMs = 2_500 - (Date.now() - startedAt);
+    const callbackBudgetMs = 2_200 - (Date.now() - startedAt);
     if (callbackBudgetMs <= 0) {
       cleanupDeferredInteraction(interaction.id);
       res.status(504).json({
@@ -174,7 +174,7 @@ router.post(
         interaction.id,
         interaction.token,
         response,
-        { timeoutMs: Math.min(300, callbackBudgetMs) },
+        { timeoutMs: Math.min(150, callbackBudgetMs) },
       );
       cacheInteractionReceipt(interaction.id, response);
       if (
@@ -187,7 +187,7 @@ router.post(
       cleanupDeferredInteraction(interaction.id);
       const reason = error instanceof Error ? error.message : String(error);
       log.error(`Relay could not deliver a reply for ${interaction.id}: ${reason}`);
-      // `delivered: false` is what lets the worker decide to answer in-process.
+      // Callback delivery is ambiguous after a REST failure; the worker must not retry it.
       res.status(502).json({ ok: false, delivered: false, error: reason });
       return;
     }
