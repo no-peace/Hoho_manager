@@ -7,6 +7,7 @@ import { useActionStore } from "../actionStore";
 describe("Export / Import & Store Parity (INV-5)", () => {
   beforeEach(() => {
     useMessageStore.getState().reset();
+    useActionStore.getState().reset();
   });
 
   it("parses Discohook backup file containing 3 messages in backups[0].messages without losing secondary messages (RB-02, RB-04)", () => {
