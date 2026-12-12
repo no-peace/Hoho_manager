@@ -9,7 +9,6 @@ let hasSchedules = false;
 let hasExpiringMessages = false;
 let nextScheduleAt = Number.POSITIVE_INFINITY;
 let nextDeleteAt = Number.POSITIVE_INFINITY;
-const stickyCache = new Map<string, StickyMessageRow>();
 
 const asPayload = (value: ScheduledMessageRow["payload_json"] | StickyMessageRow["payload_json"]): Record<string, unknown> => {
   if (typeof value === "string") {
@@ -155,10 +154,9 @@ const scheduleNextAt = (row: ScheduledMessageRow, now = Date.now()): string | nu
 };
 
 const rebuildCaches = async (): Promise<void> => {
-  const [nextScheduleAtValue, nextDeleteAtValue, sticky] = await Promise.all([
+  const [nextScheduleAtValue, nextDeleteAtValue] = await Promise.all([
     automationRepository.getNextScheduleAt(),
     automationRepository.getNextExpiringAt(),
-    automationRepository.listActiveSticky(),
   ]);
   const parsedScheduleAt = nextScheduleAtValue ? Date.parse(nextScheduleAtValue) : Number.POSITIVE_INFINITY;
   const parsedDeleteAt = nextDeleteAtValue ? Date.parse(nextDeleteAtValue) : Number.POSITIVE_INFINITY;
@@ -166,8 +164,6 @@ const rebuildCaches = async (): Promise<void> => {
   nextScheduleAt = hasSchedules ? parsedScheduleAt : Number.POSITIVE_INFINITY;
   hasExpiringMessages = Number.isFinite(parsedDeleteAt);
   nextDeleteAt = hasExpiringMessages ? parsedDeleteAt : Number.POSITIVE_INFINITY;
-  stickyCache.clear();
-  sticky.forEach((row) => stickyCache.set(row.channel_id, row));
   initialized = true;
 };
 
@@ -214,12 +210,10 @@ export const createStickyMessage = async (input: {
     created_by: input.createdBy,
   });
   await automationRepository.setStickyMessageId(input.channelId, input.currentMessageId ?? null);
-  const row = await automationRepository.findSticky(input.channelId);
-  if (row) stickyCache.set(input.channelId, row);
 };
 
 export const removeStickyMessage = async (channelId: string): Promise<void> => {
-  const sticky = stickyCache.get(channelId) ?? await automationRepository.findSticky(channelId);
+  const sticky = await automationRepository.findSticky(channelId);
   if (sticky?.current_message_id) {
     const token = await discord.resolveBotToken();
     await discord.deleteChannelMessage(channelId, sticky.current_message_id, token).catch((error) => {
@@ -227,30 +221,27 @@ export const removeStickyMessage = async (channelId: string): Promise<void> => {
     });
   }
   await automationRepository.deleteSticky(channelId);
-  stickyCache.delete(channelId);
 };
 
-export const getActiveStickyMessages = async (): Promise<Array<{
+export const getStickyMessage = async (channelId: string): Promise<{
   channelId: string;
   interval: number;
   currentMessageId: string | null;
-}>> => {
+} | null> => {
   await initializeAutomationService();
-  return [...stickyCache.values()].map((row) => ({
-    channelId: row.channel_id,
-    interval: row.interval_messages,
-    currentMessageId: row.current_message_id,
-  }));
+  const sticky = await automationRepository.findSticky(channelId);
+  if (!sticky) return null;
+  return {
+    channelId: sticky.channel_id,
+    interval: sticky.interval_messages,
+    currentMessageId: sticky.current_message_id,
+  };
 };
 
 export const refreshStickyMessage = async (channelId: string): Promise<string | null> => {
   await initializeAutomationService();
-  let sticky = stickyCache.get(channelId);
-  if (!sticky) {
-    sticky = await automationRepository.findSticky(channelId);
-    if (!sticky) return null;
-    stickyCache.set(channelId, sticky);
-  }
+  const sticky = await automationRepository.findSticky(channelId);
+  if (!sticky) return null;
   const token = await discord.resolveBotToken();
   if (sticky.current_message_id) {
     await discord.deleteChannelMessage(channelId, sticky.current_message_id, token).catch((error) => {
@@ -264,7 +255,6 @@ export const refreshStickyMessage = async (channelId: string): Promise<string | 
   );
   const messageId = sent?.id ?? null;
   await automationRepository.setStickyMessageId(channelId, messageId);
-  stickyCache.set(channelId, { ...sticky, current_message_id: messageId });
   return messageId;
 };
 
