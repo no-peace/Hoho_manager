@@ -12,6 +12,7 @@ const mocks = vi.hoisted(() => ({
   updateSchedule: vi.fn(),
   setStickyMessageId: vi.fn(),
   findSticky: vi.fn(),
+  findStickySummary: vi.fn(),
   resolveBotToken: vi.fn(),
   deleteChannelMessage: vi.fn(),
   sendChannelMessageWithToken: vi.fn(),
@@ -31,6 +32,7 @@ vi.mock("../src/repositories/automationRepository.js", () => ({
     updateSchedule: mocks.updateSchedule,
     setStickyMessageId: mocks.setStickyMessageId,
     findSticky: mocks.findSticky,
+    findStickySummary: mocks.findStickySummary,
   },
 }));
 
@@ -205,22 +207,16 @@ describe("automation service", () => {
   });
 
   it("returns one channel-scoped sticky summary without listing all active sticky rows", async () => {
-    mocks.findSticky.mockResolvedValue({
-      id: 3,
-      guild_id: "guild",
+    mocks.findStickySummary.mockResolvedValue({
       channel_id: "channel",
       current_message_id: "sticky-message",
-      payload_json: { content: "Notice" },
       interval_messages: 15,
-      enabled: 1,
-      created_by: "staff",
-      created_at: new Date().toISOString(),
     });
 
     const service = await import("../src/services/automationService.js");
     const sticky = await service.getStickyMessage("channel");
 
-    expect(mocks.findSticky).toHaveBeenCalledWith("channel");
+    expect(mocks.findStickySummary).toHaveBeenCalledWith("channel");
     expect(sticky).toEqual({
       channelId: "channel",
       interval: 15,
