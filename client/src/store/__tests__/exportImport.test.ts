@@ -98,6 +98,33 @@ describe("Export / Import & Store Parity (INV-5)", () => {
     expect(msg.components![0].components![0]._id).toBeDefined();
   });
 
+  it("assigns stable IDs to imported select options and gallery items", () => {
+    const parsed = fromQueryData({
+      messages: [
+        {
+          data: {
+            content: "Components",
+            components: [
+              { type: 3, options: [{ label: "One", value: "one" }, { label: "Two", value: "two" }] },
+              { type: 12, items: [{ media: { url: "https://example.com/one.png" } }] },
+            ],
+          },
+        },
+      ],
+    });
+    const [select, gallery] = parsed.messages[0]?.components ?? [];
+
+    expect(select?.options?.every((option) => Boolean(option._id))).toBe(true);
+    expect(new Set(select?.options?.map((option) => option._id)).size).toBe(2);
+    expect(gallery?.items?.[0]?._id).toBeTruthy();
+  });
+
+  it("rejects malformed component trees before they enter editor state", () => {
+    expect(() => fromQueryData({
+      messages: [{ data: { content: "Invalid", components: [{ label: "Missing type" }] } }],
+    })).toThrow("Every component must have an integer type.");
+  });
+
   it("serializes array of 4 messages into valid QueryData document via toQueryData", () => {
     const messages = [
       { content: "Part 1" },
