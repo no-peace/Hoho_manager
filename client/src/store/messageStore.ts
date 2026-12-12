@@ -1,4 +1,5 @@
 import { create } from "zustand";
+import { fromQueryData } from "../utils/exportImport.js";
 import { persist } from "zustand/middleware";
 import type {
   ComponentNode,
@@ -146,7 +147,7 @@ export interface MessageState {
   setAllowedMentions(allowedMentions?: MessageData["allowed_mentions"]): void;
 
   reset(): void;
-  load(input: { data?: any; mode?: EditorMode } | any): void;
+  load(input: unknown): void;
 
   getPayload(): DiscordMessagePayload;
   getAllPayloads(): DiscordMessagePayload[];
@@ -162,6 +163,88 @@ export const createEmptyMessage = (): MessageData => ({
   flags: 0,
   allowed_mentions: undefined,
 });
+
+const normalizeStableMessageIds = (message: MessageData): { message: MessageData; changed: boolean } => {
+  const usedIds = new Set<string>();
+  let changed = false;
+  const stableId = (value?: string): string => {
+    if (typeof value === "string" && value.trim().length > 0 && !usedIds.has(value)) {
+      usedIds.add(value);
+      return value;
+    }
+    let nextId = uid();
+    while (usedIds.has(nextId)) nextId = uid();
+    usedIds.add(nextId);
+    changed = true;
+    return nextId;
+  };
+
+  const messageId = stableId(message._id);
+  const pollAnswers = message.poll?.answers.map((answer) => {
+    const answerId = stableId(answer._id);
+    return answerId === answer._id ? answer : { ...answer, _id: answerId };
+  });
+  const embeds = message.embeds.map((embed) => {
+    const embedId = stableId(embed._id);
+    const fields = (embed.fields ?? []).map((field) => {
+      const fieldId = stableId(field._id);
+      return fieldId === field._id ? field : { ...field, _id: fieldId };
+    });
+    const fieldsChanged = fields.some((field, index) => field !== embed.fields?.[index]);
+    if (embedId === embed._id && !fieldsChanged) return embed;
+    changed = true;
+    return { ...embed, _id: embedId, fields };
+  });
+
+  const normalizeComponent = (component: ComponentNode): ComponentNode => {
+    const componentId = stableId(component._id);
+    const accessory = component.accessory ? normalizeComponent(component.accessory) : undefined;
+    const children = component.components?.map(normalizeComponent);
+    const options = component.options?.map((option) => {
+      const optionId = stableId(option._id);
+      return optionId === option._id ? option : { ...option, _id: optionId };
+    });
+    const items = component.items?.map((item) => {
+      const itemId = stableId(item._id);
+      return itemId === item._id ? item : { ...item, _id: itemId };
+    });
+    const componentChanged =
+      componentId !== component._id ||
+      accessory !== component.accessory ||
+      children !== component.components && children !== undefined ||
+      options?.some((option, index) => option !== component.options?.[index]) === true ||
+      items?.some((item, index) => item !== component.items?.[index]) === true;
+    if (!componentChanged) return component;
+    changed = true;
+    return {
+      ...component,
+      _id: componentId,
+      ...(accessory ? { accessory } : {}),
+      ...(children ? { components: children } : {}),
+      ...(options ? { options } : {}),
+      ...(items ? { items } : {}),
+    };
+  };
+  const components = message.components.map(normalizeComponent);
+  const pollChanged = pollAnswers?.some((answer, index) => answer !== message.poll?.answers[index]) === true;
+  const embedsChanged = embeds.some((embed, index) => embed !== message.embeds[index]);
+  const componentsChanged = components.some((component, index) => component !== message.components[index]);
+
+  if (!changed && messageId === message._id && !pollChanged && !embedsChanged && !componentsChanged) {
+    return { message, changed: false };
+  }
+  changed = true;
+  return {
+    message: {
+      ...message,
+      _id: messageId,
+      embeds,
+      components,
+      ...(message.poll && pollAnswers ? { poll: { ...message.poll, answers: pollAnswers } } : {}),
+    },
+    changed,
+  };
+};
 
 const newEmbed = (): EmbedData => ({
   _id: uid(),
@@ -258,7 +341,6 @@ const resolveMessageMode = (message?: Partial<MessageData> | null, fallback: Edi
   if (!message) return fallback;
   const flags = message.flags ?? 0;
   if ((flags & 32768) !== 0) return EDITOR_MODES.V2;
-  if ((message as any).mode === EDITOR_MODES.V2) return EDITOR_MODES.V2;
   return EDITOR_MODES.CLASSIC;
 };
 
@@ -346,23 +428,9 @@ export const useMessageStore = create<MessageState>()(
         const state = get();
         let changed = false;
         const messages = state.messages.map((message) => {
-          const messageId = message._id || uid();
-          let answersChanged = false;
-          const answers = message.poll?.answers.map((answer) => {
-            const answerId = answer._id || uid();
-            if (answerId !== answer._id) {
-              changed = true;
-              answersChanged = true;
-            }
-            return answerId === answer._id ? answer : { ...answer, _id: answerId };
-          });
-          if (messageId !== message._id) changed = true;
-          if (messageId === message._id && !answersChanged) return message;
-          return {
-            ...message,
-            _id: messageId,
-            ...(message.poll && answers ? { poll: { ...message.poll, answers } } : {}),
-          };
+          const normalized = normalizeStableMessageIds(message);
+          changed ||= normalized.changed;
+          return normalized.message;
         });
         if (!changed) return;
         const activeIndex = Math.max(0, Math.min(state.activeMessageIndex, messages.length - 1));
@@ -1028,77 +1096,31 @@ export const useMessageStore = create<MessageState>()(
         suppressDirtyTracking = false;
       },
 
-      load: (input: any) => {
+      load: (input: unknown) => {
         suppressDirtyTracking = true;
         try {
           get().clearFiles();
-          const doc =
-            input && typeof input === "object" && input.data !== undefined && input.messages === undefined && input.backups === undefined
-              ? input.data
-              : (input ?? {});
-          const resolvedMode = input?.mode ?? doc?.mode;
-          let initialMessages: MessageData[] = [];
-          if (doc?.backups && Array.isArray(doc.backups) && doc.backups.length > 0) {
-            const b = doc.backups[0];
-            if (Array.isArray(b.messages) && b.messages.length > 0) {
-              initialMessages = b.messages.map((m: any) => ({
-                ...createEmptyMessage(),
-                ...(m.data || m),
-              }));
-            }
-          } else if (Array.isArray(doc?.messages) && doc.messages.length > 0) {
-            initialMessages = doc.messages.map((m: any) => ({
-              ...createEmptyMessage(),
-              ...(m.data || m),
-            }));
-          } else if (doc && typeof doc === "object" && (doc.content !== undefined || doc.embeds !== undefined || doc.components !== undefined)) {
-            initialMessages = [{ ...createEmptyMessage(), ...doc }];
-          } else {
-            initialMessages = [createEmptyMessage()];
-          }
-
-          initialMessages.forEach((msg) => {
-            msg._id = msg._id || uid();
-            if (msg.poll) {
-              msg.poll = {
-                ...msg.poll,
-                answers: msg.poll.answers.map((answer) => ({ ...answer, _id: answer._id || uid() })),
-              };
-            }
-            if (msg.embeds) {
-              msg.embeds = msg.embeds.map((e) => ({
-                ...e,
-                _id: e._id || uid(),
-                fields: (e.fields || []).map((f) => ({ ...f, _id: f._id || uid() })),
-              }));
-            }
-            const hydrateNode = (c: ComponentNode): ComponentNode => ({
-              ...c,
-              _id: c._id || uid(),
-              ...(c.accessory ? { accessory: hydrateNode(c.accessory) } : {}),
-              ...(Array.isArray(c.components) ? { components: c.components.map(hydrateNode) } : {}),
-              ...(Array.isArray(c.options)
-                ? { options: c.options.map((o) => ({ ...o, _id: o._id || uid() })) }
-                : {}),
-              ...(Array.isArray(c.items)
-                ? { items: c.items.map((it) => ({ ...it, _id: it._id || uid() })) }
-                : {}),
-            });
-            if (msg.components) {
-              msg.components = msg.components.map(hydrateNode);
-            }
-            const isV2 = resolveMessageMode(msg, resolvedMode || EDITOR_MODES.CLASSIC) === EDITOR_MODES.V2;
-            msg.flags = isV2 ? (msg.flags ?? 0) | 32768 : (msg.flags ?? 0) & ~32768;
-            (msg as any).mode = isV2 ? EDITOR_MODES.V2 : EDITOR_MODES.CLASSIC;
+          const parsed = fromQueryData(input);
+          const initialMessages = parsed.messages.map((message) => {
+            const messageMode = resolveMessageMode(message, parsed.mode ?? EDITOR_MODES.CLASSIC);
+            return {
+              ...message,
+              flags: messageMode === EDITOR_MODES.V2
+                ? (message.flags ?? 0) | 32768
+                : (message.flags ?? 0) & ~32768,
+            };
           });
 
-          const activeMode = resolveMessageMode(initialMessages[0], resolvedMode || EDITOR_MODES.CLASSIC);
+          const activeMode = resolveMessageMode(
+            initialMessages[0],
+            parsed.mode ?? EDITOR_MODES.CLASSIC,
+          );
           cleanMessagesSnapshot = JSON.stringify(initialMessages);
 
           resetHistoryOnNextChange = true;
           set({
             mode: activeMode,
-            data: initialMessages[0],
+            data: initialMessages[0] ?? createEmptyMessage(),
             messages: initialMessages,
             activeMessageIndex: 0,
             selection: null,
@@ -1108,9 +1130,9 @@ export const useMessageStore = create<MessageState>()(
             canRedo: false,
             isDirty: false,
           });
-          } finally {
-            suppressDirtyTracking = false;
-          }
+        } finally {
+          suppressDirtyTracking = false;
+        }
       },
 
       getPayload: () => {
@@ -1147,7 +1169,8 @@ export const useMessageStore = create<MessageState>()(
         const activeMessageIndex = Math.max(0, Math.min(state.activeMessageIndex, state.messages.length - 1));
         state.activeMessageIndex = activeMessageIndex;
         state.data = state.messages[activeMessageIndex] ?? state.messages[0] ?? createEmptyMessage();
-        cleanMessagesSnapshot = JSON.stringify(state.messages);
+        state.ensureStableIds();
+        cleanMessagesSnapshot = JSON.stringify(useMessageStore.getState().messages);
       },
     },
   ),
