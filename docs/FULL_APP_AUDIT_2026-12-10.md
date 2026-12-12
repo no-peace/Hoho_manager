@@ -1,24 +1,25 @@
-# HoHo Manager — Full Application Audit
+# HoHo Manager — Full Application Audit & Remediation
 
-**Audit date:** 2026-12-10  
+**Initial audit:** 2026-12-10  
+**Remediation pass:** 2026-12-12  
 **Repository:** `no-peace/Hoho_manager`  
 **Branch:** `main`  
-**Source revision after this audit's fixes:** `e77c8730055530e05f6a4987f92eb28822e3b21e`  
-**Audit type:** source review; rendered browser verification is pending.
+**Code revision reviewed:** `9fbd61bf125180880588ab7b4aff63ce8abe1230`  
+**Audit type:** source review with regression-test updates; rendered browser verification is pending.
 
 ## Scope and evidence
 
-The review covers the four workspaces and the production boundary:
+The review covers the four workspaces and production boundaries:
 
 - `client`: React/Vite Studio, editor, preview, inspector, responsive navigation, Zustand state, import/export, dnd-kit, and Lenis.
-- `server`: Express routes, authorization, Discord REST calls, interaction acknowledgement, automation, database repositories, migrations, and Turso HTTP v2.
+- `server`: Express routes, authorization, Discord REST calls, interaction acknowledgement, automation, repositories, migrations, and Turso HTTP v2.
 - `bot`: Sapphire gateway, interaction relay, sticky-message listener, command permissions, and process lifecycle.
-- `shared`: shared Discord payload and action contracts.
+- `shared`: Discord payload and action contracts.
 - Root scripts, deployment configuration, environment validation, and design documentation.
 
-The existing `docs/REPOSITORY_AUDIT_LEDGER.md` records a previous repository-wide pass of 376 source-reviewed files. This refresh checked the current main branch against the V17 findings and re-inspected the current Studio layout and the critical client/API/Discord/automation paths. It does not claim that every file was re-read from scratch in this session.
+The existing `docs/REPOSITORY_AUDIT_LEDGER.md` records a previous repository-wide pass of 376 source-reviewed files. This audit refreshed the V17 findings and re-inspected the current Studio layout and critical client/API/Discord/automation paths. It does not claim that every file in the monorepo was re-read from scratch during this pass.
 
-**Verification limitation:** the connected browser service returned an unavailable response, so no rendered screenshot or live viewport interaction could be inspected. This report separates source-confirmed defects from items requiring browser/runtime verification. No npm commands, tests, typechecks, builds, or GitHub Actions were run.
+**Verification limitation:** the connected browser service was unavailable, so I could not capture rendered screenshots or inspect real viewport interactions. Findings and fixes below are source-reviewed, not runtime-verified. No npm/npx commands, tests, typechecks, builds, or GitHub Actions were run.
 
 ## Application architecture
 
@@ -31,7 +32,7 @@ flowchart LR
   API --> DB[("Turso HTTP v2 / local SQLite")]
   API --> Discord["Discord REST API"]
   Bot <-->|"Gateway events"| Discord
-  Bot -->|"authenticated relay / automation calls"| API
+  Bot -->|"authenticated relay + channel-scoped automation lookups"| API
 ```
 
 The client owns authoring and preview state. The API is the authorization and execution boundary. The gateway worker receives Discord events and relays supported component/modal interactions to the API. The server owns persistence and outbound Discord operations.
@@ -44,117 +45,104 @@ flowchart TB
   subgraph Desktop["Desktop workspace — 1200px and wider"]
     Editor["Message editor"]
     Splitter["Resizable separator"]
-    Preview["Live Discord preview"]
-    Inspector["Floating inspector — right overlay"]
-    Editor --- Splitter --- Preview
-    Inspector -. "overlays preview edge" .-> Preview
+    subgraph PreviewWorkspace["Preview workspace"]
+      Preview["Live Discord preview"]
+      Inspector["Docked component / embed inspector"]
+      Preview --- Inspector
+    end
+    Editor --- Splitter --- PreviewWorkspace
   end
   subgraph Mobile["Mobile / tablet workspace"]
-    Pane["One mounted pane at a time"]
+    Pane["Editor or preview — mounted panes"]
     Dock["Editor | Preview navigation"]
     Dispatch["Dispatch action"]
-    Sheet["Inspector bottom sheet"]
+    Sheet["Inspector bottom-sheet dialog"]
     Pane --- Dock --- Dispatch
-    Sheet -. "modal-style overlay" .-> Pane
+    Sheet -. "modal overlay with contained focus" .-> Pane
   end
   Header --> Desktop
   Header --> Mobile
 ```
 
-The mobile editor and preview remain mounted while pane visibility changes. The desktop editor/preview split is resizable. The inspector is a separate fixed overlay rather than a width-reserving third column.
+Desktop uses the existing editor/preview splitter. The inspector now occupies a dedicated column beside the preview instead of covering it. Mobile retains the existing pane navigation and uses a bottom-sheet dialog for inspector tasks.
 
-## Audit health score
+## Updated audit health score
 
 | Dimension | Score | Evidence |
 |---|---:|---|
-| Accessibility | 2/4 | Semantic controls and keyboard support exist, but the mobile inspector still lacks complete modal focus/announcement behavior. |
-| Performance | 2/4 | Narrow Zustand selectors, lazy-loaded inspector, bounded maintenance batches, and serialized Turso transaction work are positive; sticky-message caches and active-row loading remain unbounded. |
-| Theming | 3/4 | A coherent dark Studio palette and shared token config exist; inspector and feature styles still contain substantial hard-coded values. |
-| Responsive design | 2/4 | Separate mobile pane navigation and a 1200px transition exist; the desktop inspector can cover most of the preview at common laptop widths. Rendered 320–1440px QA is still pending. |
-| Implementation integrity | 3/4 | Server-side permission checks, mention scrubbing, safe secret comparison, and non-idempotent Discord send retry protection are present; some imported data and sortable identity boundaries still need tightening. |
-| **Total** | **12/20** | **Acceptable — address the remaining major interaction and resource-boundary issues before calling the UI finished.** |
+| Accessibility | 3/4 | Mobile inspector has dialog semantics, focus entry/containment/restoration, Escape handling, and labelled headings. Rendered screen-reader QA remains pending. |
+| Performance | 3/4 | Sticky state is loaded per channel with a 1,000-entry LRU, bounded lookup/refresh concurrency, and no startup full-table scan. Browser profiling remains pending. |
+| Theming | 3/4 | Existing dark Studio palette and shared theme configuration are preserved; no visual redesign was made. |
+| Responsive design | 3/4 | Desktop inspector reserves preview width; mobile sheet and pane navigation remain. Actual 320–1440px browser QA remains pending. |
+| Implementation integrity | 4/4 | Import boundaries now validate `unknown`, editor identities normalize before sorting, and interaction fallback avoids ambiguous duplicate callback POSTs. Runtime validation remains pending. |
+| **Total** | **16/20** | **Source-reviewed improvement; not a runtime certification.** |
 
-The score is source-based and provisional until the rendered checks listed below are completed.
+The score is provisional until the verification checklist below is completed on the maintainer's machine.
 
 ## Executive summary
 
 - **P0:** 0 source-confirmed blockers.
-- **P1:** 2 major UI issues remain.
-- **P2:** 4 resource, data-boundary, and identity issues remain.
-- **Fixed in this pass:** mobile inspector autofocus, split-pane keyboard/drag handling, and unbounded concurrent sticky refresh requests.
+- **P1:** 0 outstanding source-confirmed findings from the previous audit.
+- **P2:** 0 outstanding source-confirmed findings from the previous audit.
+- **Remaining:** browser verification, local typecheck/tests/build, and a production smoke test after the server and bot deploy together.
 
-## Findings
+## Findings and remediation
 
-### P1 — Major
+### 1. Desktop inspector obscured the live preview — fixed
 
-#### 1. Desktop inspector obscures the live preview
+- **Files:** `client/src/components/editor/PropertyPanel.tsx`, `client/src/components/layout/StudioLayout.tsx`.
+- **Root cause:** the inspector was fixed to the viewport's right edge while the editor/preview splitter used the full workspace width.
+- **Change:** moved the inspector into the preview workspace as a docked sibling. At desktop widths it reserves a 280–360px column, so it no longer overlays the Discord preview. The mobile sheet remains an overlay.
+- **Design constraint:** preserved the established Studio dark theme, typography, palette, and editor/preview structure.
 
-- **Location:** `client/src/components/editor/PropertyPanel.tsx:220-224`; `client/src/components/layout/StudioLayout.tsx:307-314`.
-- **Category:** Responsive design / layout.
-- **Evidence:** the inspector is fixed to the right edge with `width: min(440px, 42vw)`. The editor/preview split still uses the full workspace width at a 50/50 ratio.
-- **Impact:** at a 1200px workspace, the preview is approximately 600px wide and the inspector covers 440px of it, leaving about 160px visible. At 1440px, only about 280px remains visible. This makes the preview difficult to inspect while editing.
-- **Recommendation:** choose one deliberate topology: dock the inspector as a third column that reserves width, keep it floating but reduce/reposition it responsively, or remove it. Do not change this without confirming the intended inspector behavior.
-- **Suggested command:** `/impeccable layout`.
+### 2. Mobile inspector lacked modal semantics and focus management — fixed
 
-#### 2. Mobile inspector is not fully exposed as a modal interaction
+- **File:** `client/src/components/editor/PropertyPanel.tsx`.
+- **Change:** introduced a shared inspector surface with a labelled `dialog` role and `aria-modal` on mobile; focus moves to the inspector heading, Tab/Shift+Tab remain inside the sheet, Escape closes it, and focus returns to the previously focused element when the sheet closes. Desktop remains a non-modal labelled region.
+- **Keyboard behavior:** automatic field focus remains desktop-only, so selecting a component on a phone does not summon the virtual keyboard.
 
-- **Location:** `client/src/components/editor/PropertyPanel.tsx:89-103`, `160-174`, `214-230`.
-- **Category:** Accessibility.
-- **Evidence:** on narrow screens the inspector is a bottom sheet with a full-screen dismiss backdrop, but the panel is rendered as an ordinary `aside`; it does not establish dialog semantics, modal state, or a contained focus path.
-- **Impact:** assistive technology may not announce the sheet as a modal task, and keyboard focus can move behind the visible overlay.
-- **Recommendation:** implement a responsive dialog/sheet contract with a labelled dialog, focus entry, focus containment, Escape handling, and focus restoration. Keep desktop inspector semantics non-modal.
-- **Suggested command:** `/impeccable harden`.
+### 3. Sticky-message caches and active sticky listing were unbounded — fixed
 
-### P2 — Minor / next repair pass
+- **Files:** `server/src/services/automationService.ts`, `server/src/repositories/automationRepository.ts`, `server/src/routes/automation.ts`, `bot/src/listeners/stickyMessage.ts`, `bot/src/listeners/ready.ts`.
+- **Root cause:** the API materialized all active sticky rows at startup and the bot retained all rows in an unbounded map.
+- **Change:** removed the full-table sticky listing and API-side sticky cache. The bot now looks up a channel only when a message arrives in that channel, using the authenticated `GET /api/automation/sticky/:channelId` endpoint.
+- **Resource bounds:** bot cache maximum 1,000 entries with a 60-second TTL; failed lookups use a 10-second negative TTL; no more than 4 lookups and 2 sticky refreshes run concurrently. Cache eviction does not silently disable a channel: an evicted channel is looked up again on its next message.
+- **Polling:** removed the startup and 60-second full-cache refresh from the Ready listener. No migration or new background loop was added.
 
-#### 3. Sticky-message caches and active sticky listing are unbounded
+### 4. Sortable identities used array-index fallbacks — fixed
 
-- **Location:** `server/src/services/automationService.ts:12`, `161-170`, `230-255`; `server/src/repositories/automationRepository.ts:145-147`; `bot/src/listeners/stickyMessage.ts:12-18`, `26-43`.
-- **Category:** Performance / resource safety.
-- **Evidence:** the API keeps every active sticky row in `stickyCache`; `listActiveSticky()` reads every enabled row. The gateway worker copies the returned list into another unbounded `Map`.
-- **Impact:** memory use and startup refresh payload size grow with every active sticky channel. This conflicts with the Render Free memory budget and the repository's bounded-cache rule.
-- **Recommendation:** design a bounded, paginated or lazy-loaded sticky index before imposing a hard cache cap. A simple cap would silently stop refreshing channels outside the cap, so it is not a safe one-line fix.
-- **Suggested command:** `/impeccable optimize` for client impact; backend follow-up should use the Node.js/Turso skills.
+- **Files:** `client/src/store/messageStore.ts`, `client/src/store/actionStore.ts`, `client/src/components/layout/StudioLayout.tsx`, `client/src/components/actions/StepList.tsx`, `client/src/components/editor/ComponentForms.tsx`.
+- **Change:** stable IDs are normalized for messages, poll answers, embeds, embed fields, component trees/accessories, select options, and gallery items. Normalization runs for imported data and persisted legacy state. Action steps and nested branches receive IDs when assigned to the action store.
+- **Sortable UI:** removed message-, step-, and option-index fallback IDs. The UI now relies on the normalized domain IDs.
 
-#### 4. Sortable identities still have index fallbacks
+### 5. Imported JSON entered client state through weakly typed boundaries — fixed
 
-- **Location:** `client/src/components/layout/StudioLayout.tsx:237-249`; `client/src/components/actions/StepList.tsx:825-846`; `client/src/components/editor/ComponentForms.tsx:320-348`.
-- **Category:** Implementation integrity / interaction reliability.
-- **Evidence:** sortable IDs and React keys fall back to values such as `message-${idx}`, `step-${index}`, and `option-${index}` when imported records lack IDs. The message store later normalizes some IDs, but the first render still uses index-derived identities.
-- **Impact:** reordering or deleting legacy/imported content can change identity when array positions shift, risking drag-state and component-state mismatches.
-- **Recommendation:** assign stable IDs at import/load normalization boundaries for messages, flow steps, select options, and gallery items. Remove index-derived identities from sortable items and React keys.
-- **Suggested command:** `/impeccable harden`.
+- **Files:** `client/src/utils/exportImport.ts`, `client/src/store/messageStore.ts`, `client/src/components/layout/BackupsModal.tsx`, `client/src/components/layout/StudioLayout.tsx`.
+- **Change:** JSON parsing and store loading now accept `unknown`, validate root documents, message collections, component types, select options, gallery media, embed fields, and poll structure, then normalize IDs and defaults.
+- **Data preservation:** the original message object is retained while editor-only IDs and defaults are added, preserving supported fields such as allowed mentions, poll data, message references, link mode, and dispatch metadata.
+- **Failure behavior:** unrelated or malformed JSON is rejected with a specific error instead of silently replacing the workspace with a blank message. The store validates before clearing attached files. The Discord import response is typed as `unknown` until it reaches the same validation boundary.
 
-#### 5. Imported JSON enters client state through weakly typed boundaries
+### 6. Interaction relay acknowledgement and fallback behavior — fixed at source level
 
-- **Location:** `client/src/utils/exportImport.ts:68-138`; `client/src/store/messageStore.ts:152`, `1031-1116`.
-- **Category:** Implementation integrity / data integrity.
-- **Evidence:** `fromQueryData`, `parseImportedJson`, and `messageStore.load` accept `any` and inspect loosely shaped records before mapping them into editor state.
-- **Impact:** malformed or unexpected imported documents can create incomplete state or fail later in rendering, rather than being rejected at the import boundary with a useful error.
-- **Recommendation:** parse as `unknown`, validate the supported QueryData/backup variants once, normalize IDs and defaults, then pass a trusted domain shape to the store. Preserve all supported message and dispatch fields during round trips.
-- **Suggested command:** `/impeccable harden`.
+- **Files:** `bot/src/listeners/interactionRelay.ts`, `server/src/routes/interactions.ts`.
+- **Budgets:** server callback work is limited to 2,200ms with a 150ms callback request timeout; the gateway relay waits up to 2,500ms, leaving time before Discord's 3-second initial-response deadline.
+- **Duplicate prevention:** the worker sends a fallback only when the API explicitly confirms callback delivery was not attempted, or the connection is known to have failed before reaching the API. Unknown network outcomes and callback REST failures suppress the fallback to avoid a second non-idempotent initial-response POST.
+- **Fallback delivery:** one direct Discord API request with a 350ms timeout; native fetch does not automatically retry it.
+- **Important trade-off:** if the API outcome is genuinely unknown, the worker deliberately does not risk a duplicate callback. That path still needs controlled network-delay testing.
 
-#### 6. Interaction relay has limited acknowledgement headroom under failure
-
-- **Location:** `bot/src/listeners/interactionRelay.ts:45-70`; `server/src/routes/interactions.ts:155-180`.
-- **Category:** Reliability / Discord interaction handling.
-- **Evidence:** the gateway relay aborts after 2600ms while the API's callback budget is 2500ms. The fallback response is attempted only after the relay fails.
-- **Impact:** normal successful API callbacks have a defined budget, but a stalled API/network path can leave only about 400ms before Discord's 3-second initial-response deadline for the worker's fallback. This is a failure-path timing risk, not proof that normal acknowledgements are late.
-- **Recommendation:** add a deterministic timeout/failure test and tune the worker/API budgets together so the fallback has a comfortable margin without racing a still-running API callback and sending a duplicate initial response.
-- **Suggested command:** `/impeccable harden` is not applicable to the backend; use the Discord.js + Sapphire skill for this repair.
-
-## Fixes committed during this audit
+## Additional fixes retained from the first audit pass
 
 | File | Change |
 |---|---|
-| `client/src/components/editor/PropertyPanel.tsx` | Prevent automatic field focus below 1200px so opening the mobile inspector does not summon the virtual keyboard. |
-| `client/src/components/layout/SplitPane.tsx` | Added Home/End keyboard resizing, prevented arrow-key page scrolling, ignored non-primary pointer buttons, added touch-safe drag behavior, and clears drag state on window blur or document visibility loss. Added an accessible split ratio description. |
-| `client/src/components/layout/__tests__/SplitPane.test.tsx` | Added regression coverage for arrow keys, Home/End bounds, non-primary pointer rejection, and interrupted-drag cleanup. |
-| `bot/src/listeners/stickyMessage.ts` | Capped simultaneous sticky refreshes at two and capped the per-channel counter at its configured threshold so a burst of messages cannot create unbounded concurrent refresh requests. |
+| `client/src/components/layout/SplitPane.tsx` | Home/End keyboard resizing, arrow-key scroll prevention, non-primary pointer rejection, touch-safe drag behavior, and cleanup on blur/visibility loss. |
+| `client/src/components/layout/__tests__/SplitPane.test.tsx` | Regression coverage for keyboard bounds and interrupted dragging. |
+| `client/src/components/editor/PropertyPanel.tsx` | Mobile inspector does not autofocus a text field. |
+| `server/tests/automationService.test.ts` | Removed the full sticky-list mock, updated channel lookup behavior, and added a channel-scoped lookup test. |
+| `client/src/store/__tests__/exportImport.test.ts` | Added tests for malformed imports, empty-backup fallback, select/gallery IDs, legacy persisted IDs, and action-step IDs. |
 
 ## V17 plan reconciliation
 
-The V17 plan is a candidate checklist, not a current-state patch list. The following findings were rechecked and their original failure modes are no longer present in current source:
+The V17 plan is a candidate checklist, not a current-state patch list. The following findings were rechecked and their original failure modes are already addressed in current source:
 
 - **C-01–C-06:** gateway message intent, production startup process layout, sticky guild resolution/security checks, empty-expiration-batch recovery, Turso pipeline URL normalization, and index-based deletion of legacy select/gallery items.
 - **H-02:** `/status` is admin-gated, rate-limited, and defers before the health request.
@@ -163,29 +151,33 @@ The V17 plan is a candidate checklist, not a current-state patch list. The follo
 - **H-13:** the client validates every message in a multi-message send and checks unauthorized mentions across all payloads.
 - **H-23–H-25:** FlowBuilder generates unique custom IDs, preview configuration controls stop event propagation, and tracked-message edit mode is derived from the source Discord payload.
 
-Do not reapply the old V17 patches for these already-addressed issues.
+Do not reapply old V17 patches for these already-addressed issues.
 
 ## Positive findings to preserve
 
-- `DESIGN.md` documents a product-specific Discord-inspired dark Studio system and a 1200px workspace transition.
+- `DESIGN.md` documents the product-specific Discord-inspired dark Studio system and 1200px workspace transition.
 - `UI_THEME_CONFIG` centralizes core surfaces, controls, motion, and semantic colors.
-- The mobile Studio keeps editor and preview panes mounted while changing visibility, avoiding state loss on pane switches.
-- Lenis behavior is isolated in `client/src/utils/editorSmoothScroll.ts`; preserve it.
-- The splitter and sortable lists use dedicated controls and dnd-kit rather than dragging entire content cards.
+- Mobile Studio editor and preview panes remain mounted while pane visibility changes.
+- Lenis behavior remains isolated in `client/src/utils/editorSmoothScroll.ts`; it was not changed.
+- dnd-kit still uses dedicated sortable controls and stable domain IDs.
 - The API resolves channel ownership with `getChannelGuildId`, applies staff permissions server-side, scrubs mentions, and uses a timing-safe admin-key comparison.
-- Discord REST calls do not automatically retry ambiguous non-idempotent message sends after network or 5xx failures.
-- Turso transactions use a serialized AsyncLocalStorage context; maintenance work has explicit batch-size limits.
+- Discord message sends are not automatically retried after ambiguous network or 5xx outcomes.
+- Turso transactions use serialized AsyncLocalStorage context; maintenance work has explicit batch-size limits.
 
-## Remaining verification
+## Required local verification
 
-Run these only in the maintainer's local environment, in accordance with the repository instructions:
+Run these in the maintainer's local environment. They were not run during this work because the repository instructions prohibit the assistant from running them:
 
-1. Run the existing typecheck, tests, and production build.
-2. Browser-check 1440, 1200, 768, 390, and 320px for login/auth, Studio editor/preview/inspector, dispatch, Docs, and Settings.
-3. Exercise splitter dragging with mouse and touch, including pointer cancellation and tab/window switching.
-4. Exercise mobile component selection and confirm the virtual keyboard stays closed until the user taps a field.
-5. Test interaction relay timeout, API rejection, callback delivery, and fallback behavior under controlled network delays.
-6. Load a workspace containing legacy records without IDs and verify reorder/delete behavior after normalization.
-7. Load a large sticky-message set and confirm API response size, worker memory, and refresh concurrency remain bounded.
+1. `npm run typecheck`
+2. `npm test`
+3. `npm run build`
+4. Browser-check 1440, 1200, 768, 390, and 320px for login/auth, Studio editor/preview/inspector, dispatch, Docs, and Settings.
+5. Confirm the inspector remains docked without obscuring the preview at 1200px and wider; verify mobile dialog focus, Escape, close-button, backdrop, and focus restoration.
+6. Exercise splitter mouse/touch resizing, pointer cancellation, blur, and tab switching.
+7. Import valid QueryData and Discohook backups; reject malformed JSON; verify all supported fields round-trip and legacy IDs remain stable through reorder/delete.
+8. Test sticky refresh on multiple channels, cache eviction, lookup failures, and refresh concurrency. Confirm the new per-channel endpoint is served by the API.
+9. Test interaction relay success, pre-callback API rejection, callback REST failure, connection refusal, timeout, and unknown network outcome under controlled delays.
 
-**No environment variables or database migrations were changed by this audit.** The desktop inspector topology remains an owner decision; production deployment status is not confirmed.
+**Deployment note:** the bot now uses `GET /api/automation/sticky/:channelId` instead of the old `/api/automation/sticky/active` endpoint. Deploy the updated server and bot from the same commit/release. No environment variables or database migrations were added or changed.
+
+**No production deployment is claimed.** The repository changes are committed to `main`; local validation and browser verification remain with the maintainer.
