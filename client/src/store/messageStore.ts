@@ -71,7 +71,6 @@ const historyStructureKey = (messages: MessageData[]): string => {
     itemIds: node.items?.map((item) => item._id),
   });
   return JSON.stringify(messages.map((message) => ({
-    mode: (message as any).mode,
     flags: message.flags,
     embeds: message.embeds?.map((embed) => ({
       id: embed._id,
@@ -716,10 +715,10 @@ export const useMessageStore = create<MessageState>()(
       reorderEmbeds: (activeId, overId) =>
         set((state) => {
           const original = state.data?.embeds ?? [];
-          const from = original.findIndex((embed, index) => (embed._id ?? `embed-${index}`) === activeId);
-          const to = original.findIndex((embed, index) => (embed._id ?? `embed-${index}`) === overId);
+          const from = original.findIndex((embed) => embed._id === activeId);
+          const to = original.findIndex((embed) => embed._id === overId);
           if (from < 0 || to < 0 || from === to) return {};
-          const embeds = original.map((embed) => embed._id ? embed : { ...embed, _id: uid() });
+          const embeds = [...original];
           const [moved] = embeds.splice(from, 1);
           if (!moved) return {};
           embeds.splice(to, 0, moved);
@@ -785,10 +784,10 @@ export const useMessageStore = create<MessageState>()(
           const embeds = (state.data?.embeds ?? []).map((embed) => {
             if (embed._id !== embedId) return embed;
             const originalFields = embed.fields ?? [];
-            const from = originalFields.findIndex((field, index) => (field._id ?? `field-${embedId}-${index}`) === activeId);
-            const to = originalFields.findIndex((field, index) => (field._id ?? `field-${embedId}-${index}`) === overId);
+            const from = originalFields.findIndex((field) => field._id === activeId);
+            const to = originalFields.findIndex((field) => field._id === overId);
             if (from < 0 || to < 0 || from === to) return embed;
-            const fields = originalFields.map((field) => field._id ? field : { ...field, _id: uid() });
+            const fields = [...originalFields];
             const [moved] = fields.splice(from, 1);
             if (!moved) return embed;
             fields.splice(to, 0, moved);
