@@ -424,6 +424,7 @@ export const useMessageStore = create<MessageState>()(
       isDirty: false,
       markClean: () => {
         cleanMessagesSnapshot = JSON.stringify(get().messages);
+        lastHistoryAt = Number.NEGATIVE_INFINITY;
         rawSet({ isDirty: false });
       },
       ensureStableIds: () => {
@@ -1105,7 +1106,16 @@ export const useMessageStore = create<MessageState>()(
       load: (input: unknown) => {
         suppressDirtyTracking = true;
         try {
-          const parsed = fromQueryData(input);
+          const isEmptyLoad =
+            input === null ||
+            (typeof input === "object" &&
+              input !== null &&
+              !Array.isArray(input) &&
+              (Object.keys(input).length === 0 ||
+                (Object.keys(input).length === 1 &&
+                  "data" in input &&
+                  input.data === null)));
+          const parsed = fromQueryData(isEmptyLoad ? {} : input);
           get().clearFiles();
           const initialMessages = parsed.messages.map((message) => {
             const messageMode = resolveMessageMode(message, parsed.mode ?? EDITOR_MODES.CLASSIC);
