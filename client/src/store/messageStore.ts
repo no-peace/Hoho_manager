@@ -1102,8 +1102,8 @@ export const useMessageStore = create<MessageState>()(
       load: (input: unknown) => {
         suppressDirtyTracking = true;
         try {
-          get().clearFiles();
           const parsed = fromQueryData(input);
+          get().clearFiles();
           const initialMessages = parsed.messages.map((message) => {
             const messageMode = resolveMessageMode(message, parsed.mode ?? EDITOR_MODES.CLASSIC);
             return {
