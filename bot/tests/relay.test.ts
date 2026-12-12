@@ -189,6 +189,22 @@ describe("bot/listeners: RawInteractionRelay Gateway & Fallback Suite", () => {
       });
     });
 
+    it("suppresses fallback for an unmarked HTTP 500 delivery state", async () => {
+      const fetchSpy = vi.spyOn(globalThis, "fetch").mockResolvedValue(
+        new Response("Internal Action Executor Crash", { status: 500 }),
+      );
+
+      await relay.run({
+        t: "INTERACTION_CREATE",
+        d: { type: 5, id: "723456789012345679", token: "tok_ambiguous" },
+      });
+
+      expect(fetchSpy).toHaveBeenCalledTimes(1);
+      expect(mockLogger.warn).toHaveBeenCalledWith(
+        expect.stringContaining("fallback suppressed because callback delivery may already have been attempted"),
+      );
+    });
+
     it("uses a fallback when fetch proves the API connection was refused", async () => {
       const fetchSpy = vi.spyOn(globalThis, "fetch")
         .mockRejectedValueOnce(new Error("fetch failed", { cause: { code: "ECONNREFUSED" } }))
