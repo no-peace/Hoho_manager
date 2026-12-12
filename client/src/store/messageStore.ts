@@ -445,6 +445,7 @@ export const useMessageStore = create<MessageState>()(
           canUndo: false,
           canRedo: false,
         });
+        cleanMessagesSnapshot = JSON.stringify(messages);
       },
 
       undo: () => {
@@ -1173,7 +1174,6 @@ export const useMessageStore = create<MessageState>()(
         state.activeMessageIndex = activeMessageIndex;
         state.data = state.messages[activeMessageIndex] ?? state.messages[0] ?? createEmptyMessage();
         state.ensureStableIds();
-        cleanMessagesSnapshot = JSON.stringify(useMessageStore.getState().messages);
       },
     },
   ),
