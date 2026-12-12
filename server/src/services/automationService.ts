@@ -229,7 +229,7 @@ export const getStickyMessage = async (channelId: string): Promise<{
   currentMessageId: string | null;
 } | null> => {
   await initializeAutomationService();
-  const sticky = await automationRepository.findSticky(channelId);
+  const sticky = await automationRepository.findStickySummary(channelId);
   if (!sticky) return null;
   return {
     channelId: sticky.channel_id,
