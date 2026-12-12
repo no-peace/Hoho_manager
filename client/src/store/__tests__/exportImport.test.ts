@@ -128,19 +128,19 @@ describe("Export / Import & Store Parity (INV-5)", () => {
   });
 
   it("serializes array of 4 messages into valid QueryData document via toQueryData", () => {
-    const messages = [
-      { content: "Part 1" },
-      { content: "Part 2" },
-      { content: "Part 3" },
-      { content: "Part 4" },
+    const messages: MessageData[] = [
+      { content: "Part 1", thread_name: "", embeds: [], components: [] },
+      { content: "Part 2", thread_name: "", embeds: [], components: [] },
+      { content: "Part 3", thread_name: "", embeds: [], components: [] },
+      { content: "Part 4", thread_name: "", embeds: [], components: [] },
     ];
 
-    const result = toQueryData(messages as any);
+    const result = toQueryData(messages);
 
     expect(result.version).toBe("d2");
     expect(result.messages).toHaveLength(4);
-    expect((result.messages[0].data as any).content).toBe("Part 1");
-    expect((result.messages[3].data as any).content).toBe("Part 4");
+    expect(result.messages[0].data.content).toBe("Part 1");
+    expect(result.messages[3].data.content).toBe("Part 4");
   });
 
   it("loads 3-message payload into messageStore: sets length=3, activeIndex=0, and points data to messages[0]", () => {
