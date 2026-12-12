@@ -1,5 +1,5 @@
 import { Copy, Trash2, X, Sliders, Workflow } from "lucide-react";
-import { useState, useEffect } from "react";
+import { useState, useEffect, useRef, type KeyboardEvent as ReactKeyboardEvent } from "react";
 import { ButtonStyle, ComponentType } from "@dmb/shared";
 import { IconButton } from "../ui/Button";
 import { FlowBuilder } from "../actions/FlowBuilder";
@@ -12,6 +12,111 @@ import { useMessageStore, type Selection } from "../../store/messageStore";
 import { UI_THEME_CONFIG } from "../../config/uiThemeConfig";
 
 type PanelTab = "properties" | "flow";
+
+interface InspectorSurfaceProps {
+  children: React.ReactNode;
+  labelledBy: string;
+  onClose: () => void;
+  desktopDocked?: boolean;
+}
+
+const InspectorSurface = ({
+  children,
+  labelledBy,
+  onClose,
+  desktopDocked = true,
+}: InspectorSurfaceProps) => {
+  const [isMobileWorkspace, setIsMobileWorkspace] = useState(
+    () => typeof window !== "undefined" &&
+      typeof window.matchMedia === "function" &&
+      window.matchMedia("(max-width: 1199px)").matches,
+  );
+  const panelRef = useRef<HTMLElement>(null);
+  const restoreFocusRef = useRef<HTMLElement | null>(null);
+
+  useEffect(() => {
+    if (typeof window === "undefined" || typeof window.matchMedia !== "function") return;
+    const media = window.matchMedia("(max-width: 1199px)");
+    const update = () => setIsMobileWorkspace(media.matches);
+    update();
+    media.addEventListener("change", update);
+    return () => media.removeEventListener("change", update);
+  }, []);
+
+  useEffect(() => {
+    if (!isMobileWorkspace) return;
+    const activeElement = document.activeElement;
+    restoreFocusRef.current = activeElement instanceof HTMLElement ? activeElement : null;
+    const frame = window.requestAnimationFrame(() => {
+      panelRef.current
+        ?.querySelector<HTMLElement>("[data-inspector-initial-focus]")
+        ?.focus({ preventScroll: true });
+    });
+    return () => {
+      window.cancelAnimationFrame(frame);
+      const previous = restoreFocusRef.current;
+      restoreFocusRef.current = null;
+      if (previous?.isConnected) previous.focus({ preventScroll: true });
+    };
+  }, [isMobileWorkspace]);
+
+  const handleKeyDown = (event: ReactKeyboardEvent<HTMLElement>) => {
+    if (!isMobileWorkspace) return;
+    if (event.key === "Escape") {
+      event.preventDefault();
+      event.stopPropagation();
+      onClose();
+      return;
+    }
+    if (event.key !== "Tab") return;
+
+    const panel = panelRef.current;
+    if (!panel) return;
+    const focusable = Array.from(panel.querySelectorAll<HTMLElement>(
+      'a[href], button:not([disabled]), input:not([disabled]), select:not([disabled]), textarea:not([disabled]), [tabindex]:not([tabindex="-1"])',
+    )).filter((element) => element.getAttribute("aria-hidden") !== "true");
+    const first = focusable[0];
+    const last = focusable[focusable.length - 1];
+    if (!first || !last) {
+      event.preventDefault();
+      panel.focus();
+      return;
+    }
+
+    const active = document.activeElement;
+    if (event.shiftKey && (active === first || !panel.contains(active))) {
+      event.preventDefault();
+      last.focus();
+    } else if (!event.shiftKey && (active === last || !panel.contains(active))) {
+      event.preventDefault();
+      first.focus();
+    }
+  };
+
+  return (
+    <>
+      <div
+        aria-hidden="true"
+        className="fixed inset-0 z-40 bg-[#0B0D12]/55 backdrop-blur-[1px] min-[1200px]:hidden"
+        onClick={onClose}
+      />
+      <aside
+        ref={panelRef}
+        role={isMobileWorkspace ? "dialog" : "region"}
+        aria-modal={isMobileWorkspace ? true : undefined}
+        aria-labelledby={labelledBy}
+        tabIndex={-1}
+        onKeyDown={handleKeyDown}
+        onClick={(event) => event.stopPropagation()}
+        className={`fixed inset-x-0 bottom-0 z-50 flex max-h-[82dvh] flex-col rounded-t-[12px] border-t border-[#272D3A] bg-[#161A23] shadow-2xl ${desktopDocked
+          ? "min-[1200px]:static min-[1200px]:z-auto min-[1200px]:h-full min-[1200px]:max-h-none min-[1200px]:w-[clamp(280px,34%,360px)] min-[1200px]:shrink-0 min-[1200px]:rounded-none min-[1200px]:border-l min-[1200px]:border-t-0 min-[1200px]:shadow-none"
+          : "min-[1200px]:hidden"}`}
+      >
+        {children}
+      </InspectorSurface>
+    </>
+  );
+};
 
 export const PropertyPanel = ({
   onOpenFullEditor,
@@ -87,13 +192,10 @@ export const PropertyPanel = ({
   if (selection?.kind === "message") {
     return (
       <>
-        <div
-          className="fixed inset-0 z-40 bg-[#0B0D12]/55 backdrop-blur-[1px] min-[1200px]:hidden"
-          onClick={() => select(null)}
-        />
-        <aside
-          className="fixed inset-x-0 bottom-0 z-50 flex max-h-[82dvh] flex-col rounded-t-[12px] border-t border-[#272D3A] bg-[#161A23] shadow-2xl min-[1200px]:hidden"
-          onClick={(event) => event.stopPropagation()}
+        <InspectorSurface
+          labelledBy="message-inspector-title"
+          onClose={() => select(null)}
+          desktopDocked={false}
         >
           <div className="flex justify-center pt-2 pb-1">
             <div className="h-1 w-10 rounded-full bg-[#252B3A]" />
@@ -101,7 +203,7 @@ export const PropertyPanel = ({
           <div className={UI_THEME_CONFIG.surfaces.inspectorHeader}>
             <div className="min-w-0 flex-1">
               <span className="text-xs font-bold uppercase tracking-wider text-[#A1A8B8] block">Message Quick Edit</span>
-              <h2 className="truncate text-base font-bold text-white">Message {selection.index + 1}</h2>
+              <h2 id="message-inspector-title" tabIndex={-1} data-inspector-initial-focus className="truncate text-base font-bold text-white">Message {selection.index + 1}</h2>
             </div>
             <div className="flex items-center gap-2">
               <button type="button" onClick={() => onOpenFullEditor?.(selection)} className="rounded-md border border-[#272D3A] bg-[#1D2230] px-2.5 py-1.5 text-[0.6875rem] font-semibold text-[#F1F3F9] hover:border-[#818CF8]/60 hover:bg-[#252B3A]">Open Full Editor</button>
@@ -142,7 +244,7 @@ export const PropertyPanel = ({
             />
             <p className="mt-2 text-[0.6875rem] text-[#8D96A8]">Changes update the preview immediately. Use the Editor tab for embeds, components and advanced settings.</p>
           </div>
-        </aside>
+        </InspectorSurface>
       </>
     );
   }
@@ -158,21 +260,14 @@ export const PropertyPanel = ({
 
     return (
       <>
-        <div
-          className="fixed inset-0 z-40 bg-[#0B0D12]/55 backdrop-blur-[1px] min-[1200px]:hidden"
-          onClick={() => select(null)}
-        />
-        <aside
-          className="fixed inset-x-0 bottom-0 z-50 flex max-h-[82dvh] flex-col rounded-t-[12px] border-t border-[#272D3A] bg-[#161A23] shadow-2xl min-[1200px]:inset-y-14 min-[1200px]:bottom-0 min-[1200px]:left-auto min-[1200px]:right-0 min-[1200px]:z-[60] min-[1200px]:h-[calc(100%-3.5rem)] min-[1200px]:max-h-none min-[1200px]:w-[min(440px,42vw)] min-[1200px]:rounded-none min-[1200px]:rounded-l-xl min-[1200px]:border-l min-[1200px]:border-t-0 min-[1200px]:shadow-2xl"
-          onClick={(event) => event.stopPropagation()}
-        >
+        <InspectorSurface labelledBy="embed-inspector-title" onClose={() => select(null)}>
           <div className="flex justify-center pt-2 pb-1 min-[1200px]:hidden">
             <div className="h-1 w-10 rounded-full bg-[#252B3A]" />
           </div>
           <div className={UI_THEME_CONFIG.surfaces.inspectorHeader}>
             <div className="min-w-0 flex-1">
               <span className="text-xs font-bold uppercase tracking-wider text-[#A1A8B8] block">Embed Inspector</span>
-              <h2 className="truncate text-base font-bold text-white">
+              <h2 id="embed-inspector-title" tabIndex={-1} data-inspector-initial-focus className="truncate text-base font-bold text-white">
                 {partLabel}{embed.title ? ` · ${embed.title}` : ` · Embed ${embedIndex + 1}`}
               </h2>
             </div>
@@ -190,7 +285,7 @@ export const PropertyPanel = ({
           <div data-embed-inspector-body className="min-h-0 overflow-y-auto p-3.5 pb-[max(1rem,env(safe-area-inset-bottom))]">
             <EmbedEditor embed={embed} index={embedIndex} />
           </div>
-        </aside>
+        </InspectorSurface>
       </>
     );
   }
@@ -211,17 +306,7 @@ export const PropertyPanel = ({
 
   return (
     <>
-      {/* Mobile / Tablet Backdrop (< 1280px) */}
-      <div
-        className="fixed inset-0 z-40 bg-[#0B0D12]/55 backdrop-blur-[1px] min-[1200px]:hidden"
-        onClick={() => select(null)}
-      />
-
-      {/* Floating desktop inspector; mobile bottom sheet overlay */}
-      <aside
-        className="fixed inset-x-0 bottom-0 z-50 flex max-h-[82dvh] flex-col rounded-t-[12px] border-t border-[#272D3A] bg-[#161A23] shadow-2xl min-[1200px]:inset-y-14 min-[1200px]:bottom-0 min-[1200px]:left-auto min-[1200px]:right-0 min-[1200px]:z-[60] min-[1200px]:h-[calc(100%-3.5rem)] min-[1200px]:max-h-none min-[1200px]:w-[min(440px,42vw)] min-[1200px]:rounded-none min-[1200px]:rounded-l-xl min-[1200px]:border-l min-[1200px]:border-t-0 min-[1200px]:shadow-2xl"
-        onClick={(e) => e.stopPropagation()}
-      >
+      <InspectorSurface labelledBy="component-inspector-title" onClose={() => select(null)}>
         {/* Mobile Drag Pill */}
         <div className="flex justify-center pt-2 pb-1 min-[1200px]:hidden">
           <div className="h-1 w-10 rounded-full bg-[#252B3A]" />
@@ -233,7 +318,7 @@ export const PropertyPanel = ({
             <span className="text-xs font-bold uppercase tracking-wider text-[#A1A8B8] block">
               Component Inspector
             </span>
-            <h2 className="truncate text-base font-bold text-white">
+            <h2 id="component-inspector-title" tabIndex={-1} data-inspector-initial-focus className="truncate text-base font-bold text-white">
               {componentLabel(component)}
             </h2>
           </div>
