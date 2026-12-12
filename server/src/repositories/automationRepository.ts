@@ -41,6 +41,12 @@ export interface StickyMessageRow {
   created_at: string;
 }
 
+export interface StickyMessageSummaryRow {
+  channel_id: string;
+  current_message_id: string | null;
+  interval_messages: number;
+}
+
 const hydratePayload = <T extends { payload_json: unknown }>(row: T): T => {
   const parsed = parseJson(row, ["payload_json"]);
   return parsed ?? row;
@@ -140,6 +146,13 @@ export class AutomationRepository extends BaseRepository {
   async countExpiring(): Promise<number> {
     const row = await this.db.get<{ count: number }>("SELECT COUNT(*) AS count FROM expiring_messages");
     return Number(row?.count ?? 0);
+  }
+
+  async findStickySummary(channelId: string): Promise<StickyMessageSummaryRow | undefined> {
+    return this.db.get<StickyMessageSummaryRow>(
+      "SELECT channel_id, current_message_id, interval_messages FROM sticky_messages WHERE channel_id = @channelId AND enabled = 1 LIMIT 1",
+      { channelId },
+    );
   }
 
   async findSticky(channelId: string): Promise<StickyMessageRow | undefined> {
