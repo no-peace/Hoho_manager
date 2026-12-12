@@ -298,10 +298,13 @@ export const StudioLayout: React.FC = () => {
             </section>
           }
           right={
-            <section className="flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden rounded-none border-0 bg-[#313338] min-[1200px]:rounded-[10px] min-[1200px]:border min-[1200px]:border-[#272D3A]">
-              <div className="flex min-h-0 flex-1 flex-col overflow-hidden bg-[#313338]">
+            <section className="flex min-h-0 min-w-0 flex-1 flex-row overflow-hidden rounded-none border-0 bg-[#313338] min-[1200px]:rounded-[10px] min-[1200px]:border min-[1200px]:border-[#272D3A]">
+              <div className="flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden bg-[#313338]">
                 <MessagePreview onSelectMessage={handlePreviewMessageSelect} onSelectPreviewComponent={handlePreviewComponentSelect} onSelectPreviewEmbed={handlePreviewEmbedSelect} />
               </div>
+              <React.Suspense fallback={null}>
+                <PropertyPanel onOpenFullEditor={handleOpenFullEditor} />
+              </React.Suspense>
             </section>
           }
           mobileActivePane={mobileView === "editor" ? "left" : "right"}
@@ -311,7 +314,6 @@ export const StudioLayout: React.FC = () => {
           }}
           className="min-h-0 min-w-0 flex-1"
         />
-        <React.Suspense fallback={null}><PropertyPanel onOpenFullEditor={handleOpenFullEditor} /></React.Suspense>
       </main>
 
       <React.Suspense fallback={null}>
