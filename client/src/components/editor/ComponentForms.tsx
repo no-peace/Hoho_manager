@@ -333,17 +333,17 @@ const StringSelectForm = ({ component, update }: ComponentFormProps) => {
       <SortableList
         items={options.map((option) => option._id!)}
         onReorder={(activeId, overId) => {
-          const from = options.findIndex((option, index) => option._id === activeId);
-          const to = options.findIndex((option, index) => (option._id ?? `option-${index}`) === overId);
+          const from = options.findIndex((option) => option._id === activeId);
+          const to = options.findIndex((option) => option._id === overId);
           if (from < 0 || to < 0 || from === to) return;
-          const reordered = options.map((option) => option._id ? option : { ...option, _id: uid() });
+          const reordered = [...options];
           const [moved] = reordered.splice(from, 1);
           if (!moved) return;
           reordered.splice(to, 0, moved);
           update({ options: reordered });
         }}
         strategy="vertical"
-        renderOverlay={(activeId) => `Option ${options.findIndex((option, index) => (option._id ?? `option-${index}`) === activeId) + 1}`}
+        renderOverlay={(activeId) => `Option ${options.findIndex((option) => option._id === activeId) + 1}`}
         className="space-y-2.5"
       >
         {options.map((option, index) => {
