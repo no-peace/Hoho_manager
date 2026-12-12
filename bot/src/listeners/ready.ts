@@ -1,7 +1,6 @@
 import { Listener } from "@sapphire/framework";
 import { Events, type Client } from "discord.js";
 import { env } from "../lib/env.js";
-import { refreshStickyCache } from "./stickyMessage.js";
 
 /**
  * Fires once when the gateway connection is established.
@@ -20,13 +19,6 @@ export class ReadyListener extends Listener {
     const client = args[0] as Client<true>;
 
     console.log(`[bot] ready as ${client.user.tag}  ${client.guilds.cache.size} guild(s)`);
-    void refreshStickyCache();
-
-    const stickyCacheInterval = setInterval(() => {
-      void refreshStickyCache();
-    }, 60_000);
-    stickyCacheInterval.unref();
-
     console.log(
       env.devGuildId
         ? `[bot] application commands scoped to guild ${env.devGuildId}`
