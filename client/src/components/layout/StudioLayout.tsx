@@ -10,6 +10,7 @@ import { useActionStore } from "../../store/actionStore";
 import { useTemplateStore } from "../../store/templateStore";
 import { useGlobalStore } from "../../store/globalStore";
 import { UI_THEME_CONFIG } from "../../config/uiThemeConfig";
+import type { EditorMode } from "../../utils/constants";
 import { SplitPane } from "./SplitPane";
 import { focusMessageEditor, initializeEditorLenis, scrollToMessageEditor } from "../../utils/editorSmoothScroll";
 import { applyPreviewComponentSelection } from "../../utils/previewSelection";
@@ -46,10 +47,10 @@ export const StudioLayout: React.FC = () => {
       return;
     }
 
-    void request<{ data: any; mode: "classic" | "v2" }>(
+    void request<{ data: unknown; mode: EditorMode }>(
       `/api/discord/messages/${encodeURIComponent(channelId)}/${encodeURIComponent(messageId)}`,
     ).then((result) => {
-      useMessageStore.getState().load({ data: result.data, mode: result.mode as any });
+      useMessageStore.getState().load({ data: result.data, mode: result.mode });
       useGlobalStore.getState().showToast("Discord message restored into HoHo Studio.", "success");
       setMobileView("editor");
     }).catch((error) => {
