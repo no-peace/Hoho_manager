@@ -100,6 +100,22 @@ describe("Export / Import & Store Parity (INV-5)", () => {
     expect(msg.components![0].components![0]._id).toBeDefined();
   });
 
+  it("falls back to QueryData when the optional backups collection is empty", () => {
+    const parsed = fromQueryData({
+      backups: [],
+      messages: [{ data: { content: "Fallback message" } }],
+    });
+
+    expect(parsed.messages).toHaveLength(1);
+    expect(parsed.messages[0]?.content).toBe("Fallback message");
+  });
+
+  it("rejects unrelated JSON objects instead of replacing the workspace with a blank message", () => {
+    expect(() => fromQueryData({ unrelated: "value" })).toThrow(
+      "The imported JSON does not contain a supported message or backup document.",
+    );
+  });
+
   it("assigns stable IDs to imported select options and gallery items", () => {
     const parsed = fromQueryData({
       messages: [
