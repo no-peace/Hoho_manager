@@ -1,5 +1,7 @@
+import type { DiscordMessagePayload } from "@dmb/shared";
 import { automationRepository, type ScheduledMessageRow, type StickyMessageRow } from "../repositories/automationRepository.js";
 import * as discord from "./discordService.js";
+import { validateMessagePayload } from "../utils/validation.js";
 import { logger } from "../utils/logger.js";
 
 const log = logger.child("automation");
@@ -10,11 +12,18 @@ let hasExpiringMessages = false;
 let nextScheduleAt = Number.POSITIVE_INFINITY;
 let nextDeleteAt = Number.POSITIVE_INFINITY;
 
-const asPayload = (value: ScheduledMessageRow["payload_json"] | StickyMessageRow["payload_json"]): Record<string, unknown> => {
+const asPayload = (
+  value: ScheduledMessageRow["payload_json"] | StickyMessageRow["payload_json"],
+): DiscordMessagePayload => {
+  let parsed: unknown = value;
   if (typeof value === "string") {
-    try { return JSON.parse(value) as Record<string, unknown>; } catch { return {}; }
+    try {
+      parsed = JSON.parse(value) as unknown;
+    } catch {
+      throw new Error("Stored automation message payload is not valid JSON.");
+    }
   }
-  return value && typeof value === "object" ? value as Record<string, unknown> : {};
+  return validateMessagePayload(parsed);
 };
 
 interface ZonedDateParts {
@@ -250,7 +259,7 @@ export const refreshStickyMessage = async (channelId: string): Promise<string | 
   }
   const sent = await discord.sendChannelMessageWithToken(
     channelId,
-    asPayload(sticky.payload_json) as any,
+    asPayload(sticky.payload_json),
     token,
   );
   const messageId = sent?.id ?? null;
@@ -314,7 +323,7 @@ const runDueSchedules = async (now: Date): Promise<void> => {
   const due = await automationRepository.findDueSchedules(now.toISOString());
   for (const row of due) {
     try {
-      const payload = asPayload(row.payload_json) as any;
+      const payload = asPayload(row.payload_json);
       if (row.target_message_id) {
         await discord.editChannelMessage(row.thread_id || row.channel_id, row.target_message_id, payload);
       } else {
