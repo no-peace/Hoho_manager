@@ -208,17 +208,12 @@ describe("bot/listeners: RawInteractionRelay Gateway & Fallback Suite", () => {
       );
     });
 
-    it("does not throw if rawInteraction has missing id or token", async () => {
-      vi.spyOn(globalThis, "fetch").mockResolvedValue({
-        ok: false,
-        status: 500,
-        text: async () => "Error",
-      } as any);
+    it("does not send a relay request when rawInteraction has a missing id or token", async () => {
+      const fetchSpy = vi.spyOn(globalThis, "fetch");
 
-      // Missing id/token
       await relay.run({ t: "INTERACTION_CREATE", d: { type: 3 } });
 
-      expect(mockClient.rest.post).not.toHaveBeenCalled();
+      expect(fetchSpy).not.toHaveBeenCalled();
     });
 
     it("safely catches and logs a failed direct Discord fallback request", async () => {
