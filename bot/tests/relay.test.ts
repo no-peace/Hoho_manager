@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { InteractionResponseType, MessageFlags, Routes } from "discord.js";
+import { InteractionResponseType, MessageFlags } from "discord.js";
 import { container } from "@sapphire/framework";
 import { RawInteractionRelay } from "../src/listeners/interactionRelay.js";
 import { env } from "../src/lib/env.js";
@@ -13,7 +13,6 @@ const mockContext: any = {
 describe("bot/listeners: RawInteractionRelay Gateway & Fallback Suite", () => {
   let relay: RawInteractionRelay;
   let mockLogger: any;
-  let mockClient: any;
 
   beforeEach(() => {
     vi.clearAllMocks();
@@ -23,15 +22,7 @@ describe("bot/listeners: RawInteractionRelay Gateway & Fallback Suite", () => {
       error: vi.fn(),
       debug: vi.fn(),
     };
-    mockClient = {
-      options: {},
-      rest: {
-        post: vi.fn().mockResolvedValue({}),
-      },
-    };
-
     (container as any).logger = mockLogger;
-    (container as any).client = mockClient;
 
     relay = new RawInteractionRelay(mockContext, {});
   });
@@ -136,11 +127,11 @@ describe("bot/listeners: RawInteractionRelay Gateway & Fallback Suite", () => {
   });
 
   describe("2,600ms relay fallback deadline", () => {
-    it("aborts the outbound request when the API takes > 2,600ms", async () => {
+    it("aborts a slow API relay without sending a potentially duplicate fallback", async () => {
       vi.useFakeTimers();
 
       let abortSignal: AbortSignal | undefined;
-      vi.spyOn(globalThis, "fetch").mockImplementation((_, init) => {
+      const fetchSpy = vi.spyOn(globalThis, "fetch").mockImplementation((_, init) => {
         abortSignal = init?.signal as AbortSignal;
         return new Promise((_, reject) => {
           abortSignal?.addEventListener("abort", () => {
@@ -154,25 +145,28 @@ describe("bot/listeners: RawInteractionRelay Gateway & Fallback Suite", () => {
       const interaction = { type: 3, id: "523456789012345678", token: "tok_late" };
       const relayPromise = relay.run({ t: "INTERACTION_CREATE", d: interaction });
 
-      // Fast-forward past the 2,600ms abort deadline
-      await vi.advanceTimersByTimeAsync(2650);
+      await vi.advanceTimersByTimeAsync(2550);
       await relayPromise;
 
       expect(abortSignal?.aborted).toBe(true);
-      expect(mockClient.rest.post).toHaveBeenCalledWith(
-        Routes.interactionCallback("523456789012345678", "tok_late"),
-        expect.anything(),
+      expect(fetchSpy).toHaveBeenCalledTimes(1);
+      expect(mockLogger.warn).toHaveBeenCalledWith(
+        expect.stringContaining("timed out; fallback suppressed"),
       );
     });
   });
 
   describe("Discord REST Fallback Callback Dispatch", () => {
-    it("dispatches fallback ephemeral error response when API returns non-200 status", async () => {
-      vi.spyOn(globalThis, "fetch").mockResolvedValue({
-        ok: false,
-        status: 504,
-        text: async () => "Gateway Timeout",
-      } as any);
+    it("dispatches fallback only when the API explicitly confirms no callback was attempted", async () => {
+      const fetchSpy = vi.spyOn(globalThis, "fetch")
+        .mockResolvedValueOnce(new Response(JSON.stringify({
+          callbackAttempted: false,
+          error: "The interaction acknowledgement budget was exhausted before callback delivery.",
+        }), {
+          status: 504,
+          headers: { "Content-Type": "application/json" },
+        }))
+        .mockResolvedValueOnce(new Response(null, { status: 204 }));
 
       const interaction = { type: 3, id: "623456789012345678", token: "tok_fail" };
 
@@ -181,37 +175,36 @@ describe("bot/listeners: RawInteractionRelay Gateway & Fallback Suite", () => {
       expect(mockLogger.warn).toHaveBeenCalledWith(
         expect.stringContaining("API rejected relay: 504"),
       );
-      expect(mockClient.rest.post).toHaveBeenCalledTimes(1);
-      expect(mockClient.rest.post).toHaveBeenCalledWith(
-        Routes.interactionCallback("623456789012345678", "tok_fail"),
-        {
-          body: {
-            type: InteractionResponseType.ChannelMessageWithSource,
-            data: {
-              content:
-                "⚠️ The action service is temporarily unavailable. Please try again later.",
-              flags: MessageFlags.Ephemeral,
-            },
-          },
-          auth: false,
-        },
+      expect(fetchSpy).toHaveBeenCalledTimes(2);
+      const [fallbackUrl, fallbackInit] = fetchSpy.mock.calls[1] ?? [];
+      expect(String(fallbackUrl)).toBe(
+        "https://discord.com/api/v10/interactions/623456789012345678/tok_fail/callback",
       );
+      expect(JSON.parse(String(fallbackInit?.body))).toEqual({
+        type: InteractionResponseType.ChannelMessageWithSource,
+        data: {
+          content: "⚠️ The action service is temporarily unavailable. Please try again later.",
+          flags: MessageFlags.Ephemeral,
+        },
+      });
     });
 
-    it("dispatches fallback response when API connection throws network exception", async () => {
-      vi.spyOn(globalThis, "fetch").mockRejectedValue(new Error("ECONNREFUSED"));
+    it("uses a fallback when fetch proves the API connection was refused", async () => {
+      const fetchSpy = vi.spyOn(globalThis, "fetch")
+        .mockRejectedValueOnce(new Error("fetch failed", { cause: { code: "ECONNREFUSED" } }))
+        .mockResolvedValueOnce(new Response(null, { status: 204 }));
 
       const interaction = { type: 5, id: "723456789012345678", token: "tok_err" };
 
       await relay.run({ t: "INTERACTION_CREATE", d: interaction });
 
       expect(mockLogger.error).toHaveBeenCalledWith(
-        expect.stringContaining("Failed to reach the API"),
+        expect.stringContaining("connection was refused"),
         expect.any(Error),
       );
-      expect(mockClient.rest.post).toHaveBeenCalledWith(
-        Routes.interactionCallback("723456789012345678", "tok_err"),
-        expect.objectContaining({ auth: false }),
+      expect(fetchSpy).toHaveBeenCalledTimes(2);
+      expect(String(fetchSpy.mock.calls[1]?.[0])).toContain(
+        "/interactions/723456789012345678/tok_err/callback",
       );
     });
 
@@ -228,9 +221,10 @@ describe("bot/listeners: RawInteractionRelay Gateway & Fallback Suite", () => {
       expect(mockClient.rest.post).not.toHaveBeenCalled();
     });
 
-    it("safely catches and logs error if Discord fallback REST call itself fails", async () => {
-      vi.spyOn(globalThis, "fetch").mockRejectedValue(new Error("Network drop"));
-      mockClient.rest.post.mockRejectedValueOnce(new Error("Unknown interaction"));
+    it("safely catches and logs a failed direct Discord fallback request", async () => {
+      const fetchSpy = vi.spyOn(globalThis, "fetch")
+        .mockRejectedValueOnce(new Error("fetch failed", { cause: { code: "ECONNREFUSED" } }))
+        .mockRejectedValueOnce(new Error("Network drop"));
 
       const interaction = { type: 3, id: "823456789012345678", token: "tok_ghost" };
 
@@ -238,8 +232,9 @@ describe("bot/listeners: RawInteractionRelay Gateway & Fallback Suite", () => {
         relay.run({ t: "INTERACTION_CREATE", d: interaction }),
       ).resolves.not.toThrow();
 
+      expect(fetchSpy).toHaveBeenCalledTimes(2);
       expect(mockLogger.error).toHaveBeenCalledWith(
-        expect.stringContaining("Failed to send fallback response to Discord"),
+        expect.stringContaining("Fallback response failed for interaction 823456789012345678"),
         expect.any(Error),
       );
     });
