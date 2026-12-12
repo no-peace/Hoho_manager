@@ -210,39 +210,47 @@ export const fromQueryData = (parsed: unknown): ParsedQueryData => {
     rawData = parsed.data;
   }
 
+  const messageKeys = [
+    "content",
+    "embeds",
+    "components",
+    "poll",
+    "flags",
+    "message_reference",
+    "allowed_mentions",
+    "thread_name",
+    "thread_id",
+    "exploit_name",
+    "message_link",
+    "link_mode",
+    "edit_channel_id",
+    "edit_message_id",
+  ];
+  const hasMessageFields = messageKeys.some((key) => key in rawData);
+  const hasDocumentCollection = rawData.messages !== undefined || rawData.backups !== undefined;
+  const metadataKeys = new Set(["version", "backup_id", "mode", "name"]);
+  if (
+    !hasMessageFields &&
+    !hasDocumentCollection &&
+    Object.keys(rawData).some((key) => !metadataKeys.has(key))
+  ) {
+    throw new Error("The imported JSON does not contain a supported message or backup document.");
+  }
+
   let rawList: unknown[] = [];
   if (rawData.backups !== undefined) {
     const backups = readArray(rawData.backups, "Backup list");
     const firstBackup = backups[0];
     if (firstBackup !== undefined) {
       const backup = requireRecord(firstBackup, "Backup");
+      if (backup.messages === undefined) throw new Error("Backup must include a messages array.");
       rawList = readArray(backup.messages, "Backup messages");
     }
   }
   if (rawList.length === 0 && rawData.messages !== undefined) {
     rawList = readArray(rawData.messages, "Messages");
   }
-  if (
-    rawList.length === 0 &&
-    [
-      "content",
-      "embeds",
-      "components",
-      "poll",
-      "flags",
-      "message_reference",
-      "allowed_mentions",
-      "thread_name",
-      "thread_id",
-      "exploit_name",
-      "message_link",
-      "link_mode",
-      "edit_channel_id",
-      "edit_message_id",
-    ].some((key) => key in rawData)
-  ) {
-    rawList = [rawData];
-  }
+  if (rawList.length === 0 && hasMessageFields) rawList = [rawData];
 
   if (rawList.length > 10) throw new Error("A workspace can contain no more than 10 messages.");
   const allMessages = rawList.length > 0
