@@ -69,7 +69,17 @@ export class RawInteractionRelay extends Listener {
       if (!response.ok) {
         const detail = await response.text();
         this.container.logger.warn(`API rejected relay: ${response.status} - ${detail}`);
-        if (FALLBACK_SAFE_STATUSES.has(response.status)) {
+        let callbackDefinitelyNotAttempted = FALLBACK_SAFE_STATUSES.has(response.status);
+        if (response.status === 500) {
+          try {
+            const failure: unknown = JSON.parse(detail);
+            callbackDefinitelyNotAttempted =
+              isRecord(failure) && failure.callbackAttempted === false;
+          } catch {
+            callbackDefinitelyNotAttempted = false;
+          }
+        }
+        if (callbackDefinitelyNotAttempted) {
           await this.sendFallbackResponse(rawInteraction);
         } else {
           this.container.logger.warn(
