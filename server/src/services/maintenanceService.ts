@@ -41,6 +41,7 @@ export const pruneExpiredTemplates = async (batchSize = 500): Promise<number> =>
            AND datetime(expires_at) <= datetime(@now)
            AND id NOT IN (SELECT template_id FROM tracked_messages WHERE template_id IS NOT NULL)
            AND id NOT IN (SELECT template_id FROM custom_executors WHERE template_id IS NOT NULL)
+         ORDER BY datetime(expires_at) ASC, id ASC
          LIMIT @batchSize
        )`,
       { now, batchSize },
