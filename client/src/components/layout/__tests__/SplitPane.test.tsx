@@ -1,6 +1,6 @@
 import React from "react";
 import { afterEach, describe, expect, it } from "vitest";
-import { fireEvent, render, screen } from "@testing-library/react";
+import { act, fireEvent, render, screen } from "@testing-library/react";
 import { SplitPane } from "../SplitPane";
 
 const originalInnerWidth = window.innerWidth;
@@ -30,10 +30,28 @@ describe("SplitPane desktop separator", () => {
     renderDesktopSplitPane();
     const separator = screen.getByRole("separator");
 
-    fireEvent.keyDown(separator, { key: "ArrowLeft" });
+    const leftEvent = new KeyboardEvent("keydown", {
+      key: "ArrowLeft",
+      bubbles: true,
+      cancelable: true,
+    });
+    act(() => {
+      separator.dispatchEvent(leftEvent);
+    });
+
+    expect(leftEvent.defaultPrevented).toBe(true);
     expect(separator.getAttribute("aria-valuenow")).toBe("48");
 
-    fireEvent.keyDown(separator, { key: "ArrowRight" });
+    const rightEvent = new KeyboardEvent("keydown", {
+      key: "ArrowRight",
+      bubbles: true,
+      cancelable: true,
+    });
+    act(() => {
+      separator.dispatchEvent(rightEvent);
+    });
+
+    expect(rightEvent.defaultPrevented).toBe(true);
     expect(separator.getAttribute("aria-valuenow")).toBe("50");
   });
 
