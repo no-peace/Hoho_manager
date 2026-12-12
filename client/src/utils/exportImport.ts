@@ -171,10 +171,10 @@ const normalizeMessageData = (raw: unknown): MessageData => {
   let item = requireRecord(raw, "Message");
   if (item.data !== undefined) item = requireRecord(item.data, "Message data");
 
-  if (item.content !== undefined && typeof item.content !== "string") {
+  if (item.content !== undefined && item.content !== null && typeof item.content !== "string") {
     throw new Error("Message content must be a string.");
   }
-  if (item.thread_name !== undefined && typeof item.thread_name !== "string") {
+  if (item.thread_name !== undefined && item.thread_name !== null && typeof item.thread_name !== "string") {
     throw new Error("Message thread_name must be a string.");
   }
   if (item.flags !== undefined && (typeof item.flags !== "number" || !Number.isSafeInteger(item.flags))) {
@@ -221,10 +221,22 @@ export const fromQueryData = (parsed: unknown): ParsedQueryData => {
   } else if (rawData.messages !== undefined) {
     rawList = readArray(rawData.messages, "Messages");
   } else if (
-    "content" in rawData ||
-    "embeds" in rawData ||
-    "components" in rawData ||
-    "poll" in rawData
+    [
+      "content",
+      "embeds",
+      "components",
+      "poll",
+      "flags",
+      "message_reference",
+      "allowed_mentions",
+      "thread_name",
+      "thread_id",
+      "exploit_name",
+      "message_link",
+      "link_mode",
+      "edit_channel_id",
+      "edit_message_id",
+    ].some((key) => key in rawData)
   ) {
     rawList = [rawData];
   }
