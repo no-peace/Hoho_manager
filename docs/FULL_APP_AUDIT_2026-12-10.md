@@ -4,7 +4,7 @@
 **Remediation pass:** 2026-12-12  
 **Repository:** `no-peace/Hoho_manager`  
 **Branch:** `main`  
-**Code revision reviewed:** `9fbd61bf125180880588ab7b4aff63ce8abe1230`  
+**Code revision reviewed:** `4329bf7a59b66d4d93f22dddea9a2d62c5c5e32b`  
 **Audit type:** source review with regression-test updates; rendered browser verification is pending.
 
 ## Scope and evidence
@@ -106,7 +106,7 @@ The score is provisional until the verification checklist below is completed on 
 - **Files:** `server/src/services/automationService.ts`, `server/src/repositories/automationRepository.ts`, `server/src/routes/automation.ts`, `bot/src/listeners/stickyMessage.ts`, `bot/src/listeners/ready.ts`.
 - **Root cause:** the API materialized all active sticky rows at startup and the bot retained all rows in an unbounded map.
 - **Change:** removed the full-table sticky listing and API-side sticky cache. The bot now looks up a channel only when a message arrives in that channel, using the authenticated `GET /api/automation/sticky/:channelId` endpoint.
-- **Resource bounds:** bot cache maximum 1,000 entries with a 60-second TTL; failed lookups use a 10-second negative TTL; no more than 4 lookups and 2 sticky refreshes run concurrently. Cache eviction does not silently disable a channel: an evicted channel is looked up again on its next message.
+- **Resource bounds:** bot cache maximum 1,000 entries with a 60-second TTL; failed lookups use a 10-second negative TTL; no more than 4 lookups and 2 sticky refreshes run concurrently. The API selects only the three required summary columns instead of loading stored payload JSON. Cache eviction does not silently disable a channel: an evicted channel is looked up again on its next message.
 - **Polling:** removed the startup and 60-second full-cache refresh from the Ready listener. No migration or new background loop was added.
 
 ### 4. Sortable identities used array-index fallbacks — fixed
@@ -161,6 +161,7 @@ Do not reapply old V17 patches for these already-addressed issues.
 - Lenis behavior remains isolated in `client/src/utils/editorSmoothScroll.ts`; it was not changed.
 - dnd-kit still uses dedicated sortable controls and stable domain IDs.
 - The API resolves channel ownership with `getChannelGuildId`, applies staff permissions server-side, scrubs mentions, and uses a timing-safe admin-key comparison.
+- Stored scheduled/sticky Discord payloads are revalidated at the service boundary before use; malformed persisted JSON no longer silently becomes an empty message.
 - Discord message sends are not automatically retried after ambiguous network or 5xx outcomes.
 - Turso transactions use serialized AsyncLocalStorage context; maintenance work has explicit batch-size limits.
 
