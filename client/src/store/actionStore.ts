@@ -196,7 +196,7 @@ export const useActionStore = create<ActionState>()((set, get) => ({
     set((state) => {
       const flows = { ...state.flows };
       if (steps.length === 0) delete flows[customId];
-      else flows[customId] = steps;
+      else flows[customId] = steps.map(hydrateStep);
       return { flows, isDirty: true };
     }),
 
