@@ -4,7 +4,7 @@ import { InteractionResponseType, MessageFlags } from "discord.js";
 import { env } from "../lib/env.js";
 
 const RELAY_TIMEOUT_MS = 2_500;
-const FALLBACK_SAFE_STATUSES = new Set([400, 401, 403, 404, 413, 422, 429, 504]);
+const FALLBACK_SAFE_STATUSES = new Set([400, 401, 403, 404, 413, 422, 429]);
 
 const isRecord = (value: unknown): value is Record<string, unknown> =>
   value !== null && typeof value === "object" && !Array.isArray(value);
@@ -70,7 +70,7 @@ export class RawInteractionRelay extends Listener {
         const detail = await response.text();
         this.container.logger.warn(`API rejected relay: ${response.status} - ${detail}`);
         let callbackDefinitelyNotAttempted = FALLBACK_SAFE_STATUSES.has(response.status);
-        if (response.status === 500) {
+        if (response.status === 500 || response.status === 504) {
           try {
             const failure: unknown = JSON.parse(detail);
             callbackDefinitelyNotAttempted =
