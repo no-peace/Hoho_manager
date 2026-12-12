@@ -238,12 +238,12 @@ export const StudioLayout: React.FC = () => {
                   <SortableList
                     items={displayMessages.map((message) => message._id!)}
                     onReorder={(activeId, overId) => {
-                      const from = displayMessages.findIndex((message, idx) => message._id === activeId);
-                      const to = displayMessages.findIndex((message, idx) => (message._id ?? `message-${idx}`) === overId);
+                      const from = displayMessages.findIndex((message) => message._id === activeId);
+                      const to = displayMessages.findIndex((message) => message._id === overId);
                       if (from >= 0 && to >= 0) reorderMessages(from, to);
                     }}
                     strategy="vertical"
-                    renderOverlay={(activeId) => `Message ${displayMessages.findIndex((message, idx) => (message._id ?? `message-${idx}`) === activeId) + 1}`}
+                    renderOverlay={(activeId) => `Message ${displayMessages.findIndex((message) => message._id === activeId) + 1}`}
                     className="space-y-3"
                   >
                     {displayMessages.map((message, idx) => {
