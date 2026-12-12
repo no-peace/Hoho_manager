@@ -162,7 +162,7 @@ describe("PERF-04: Retention & Maintenance Sweeps", () => {
   });
 
   it("prunes expired unreferenced templates while preserving tracked/pinned templates", async () => {
-    const pastIso = new Date(Date.now() - 3600 * 1000).toISOString();
+    const pastIso = new Date("2000-01-01T00:00:00.000Z").toISOString();
     const futureIso = new Date(Date.now() + 14 * 86_400_000).toISOString();
     const userId = 89000 + Math.floor(Math.random() * 1000);
 
